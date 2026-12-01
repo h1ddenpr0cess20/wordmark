@@ -34,6 +34,8 @@ const CREDENTIAL_KEY_PREFIXES = [
 const CREDENTIAL_KEYS: string[] = [
   STORAGE_KEYS.lmStudioServerUrl,
   STORAGE_KEYS.ollamaServerUrl,
+  STORAGE_KEYS.llamaCppServerUrl,
+  STORAGE_KEYS.customServerUrl,
 ];
 
 const SETTINGS_KEYS = [
@@ -41,8 +43,7 @@ const SETTINGS_KEYS = [
     (key) =>
       key !== STORAGE_KEYS.apiKeyPrefix &&
       key !== STORAGE_KEYS.toolApiKeyPrefix &&
-      key !== STORAGE_KEYS.lmStudioServerUrl &&
-      key !== STORAGE_KEYS.ollamaServerUrl &&
+      !CREDENTIAL_KEYS.includes(key) &&
       key !== STORAGE_KEYS.memories,
   ),
   EMBEDDING_MODEL_STORAGE_KEY,

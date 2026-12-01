@@ -113,7 +113,7 @@ Service and model configuration helpers.
 
 Returns the currently active service identifier.
 
-**Returns:** string - Service key ('openai', 'xai', 'lmstudio', 'ollama')
+**Returns:** string - Service key ('openai', 'xai', 'openrouter', 'lmstudio', 'ollama', 'llamacpp', 'custom')
 
 ### getActiveModel()
 

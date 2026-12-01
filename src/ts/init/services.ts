@@ -42,8 +42,9 @@ export function initializeServicesAndModels() {
 /**
  * Choose a sensible default provider at startup.
  *
- * Order: when the current default is a cloud provider, probe LM Studio then
- * Ollama and switch to the first one that returns models — a reachable local
+ * Order: when the current default is a cloud provider, probe LM Studio,
+ * Ollama, llama.cpp, then the custom endpoint (when one is configured) and
+ * switch to the first one that returns models — a reachable local
  * server is always preferred on launch, even over a cloud default that has a
  * key. Otherwise (no local server reachable) keep the current cloud default if
  * it has a key, else switch to the other cloud provider if it has one. An
@@ -80,9 +81,13 @@ export async function selectDefaultService() {
     !m.startsWith("Set API key");
 
   if (currentIsCloud) {
-    for (const local of ["lmstudio", "ollama"]) {
+    for (const local of ["lmstudio", "ollama", "llamacpp", "custom"]) {
       const svc = services[local];
       if (!svc || typeof svc.fetchAndUpdateModels !== "function") {
+        continue;
+      }
+      // The custom endpoint has no default address; probe it only once set.
+      if (local === "custom" && !(svc.baseUrl || "").trim()) {
         continue;
       }
       try {

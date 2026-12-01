@@ -94,6 +94,10 @@ function serviceAvailability(serviceKey: string): ServiceAvailability {
     return { usable: false, shortStatus: "no API key", reason: `No ${label} API key` };
   }
 
+  if (!(service.baseUrl || "").trim()) {
+    return { usable: false, shortStatus: "not configured", reason: `No ${label} base URL set` };
+  }
+
   if (service.modelsFetching) {
     return usable;
   }

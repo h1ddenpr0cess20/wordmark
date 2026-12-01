@@ -20,7 +20,7 @@
 
 ## Overview
 
-Wordmark is a client-side AI chat for OpenAI/xAI Responses APIs and local LM Studio or Ollama servers. It supports tool/function calling, TTS, themes, and fully local storage — no backend required.
+Wordmark is a client-side AI chat for OpenAI/xAI Responses APIs, local LM Studio, Ollama, or llama.cpp servers, and any other OpenAI Responses-compatible endpoint. It supports tool/function calling, TTS, themes, and fully local storage — no backend required.
 
 ## Screenshots
 
@@ -63,7 +63,7 @@ Fully responsive on mobile, with a range of built-in color schemes:
 
 ## Features
 
-- **Providers** — OpenAI Responses (hosted), xAI Grok (Responses-compatible), and local LM Studio or Ollama servers ([Services & Models](docs/services.md))
+- **Providers** — OpenAI Responses (hosted), xAI Grok (Responses-compatible), local LM Studio, Ollama, or llama.cpp servers, and a custom OpenAI-compatible endpoint ([Services & Models](docs/services.md), [llama.cpp & custom endpoints](docs/llama-cpp-and-custom-endpoints.md))
 - **Tool calling** — built-in weather, provider web + X search, Code Interpreter, image generation, optional file search over vector stores (OpenAI), and custom MCP servers ([Tool Calling](docs/tool-calling.md))
 - **Documents** — attach files or folders in any text/code format plus PDF, Office, OpenDocument, and ebooks; hosted providers take the file itself, local providers extract and search it in-browser with embeddings so nothing leaves your machine ([Documents & Attachments](docs/documents.md))
 - **Skills** — uploadable `SKILL.md` instruction packages the assistant loads on demand to specialize for a task; ships with example skills ([Skills](docs/skills.md))
@@ -96,9 +96,11 @@ Wordmark builds with [Vite](https://vite.dev). Use `npm run dev` for development
 
 - **LM Studio** — run the server (default `http://localhost:1234`), set the base URL in Settings → API Keys, then select LM Studio in Settings → Model ([LM Studio guide](docs/lm-studio.md))
 - **Ollama** — run the server (default `http://localhost:11434`), set the base URL in Settings → API Keys, then select Ollama in Settings → Model
-- Both take an **optional API key** in the same settings block, for a server started behind one; leave it blank and requests stay unauthenticated
+- **llama.cpp** — run `llama-server` (default `http://localhost:8080`), set the base URL in Settings → API Keys, then select llama.cpp in Settings → Model ([guide](docs/llama-cpp-and-custom-endpoints.md))
+- **Custom endpoint** — any server implementing the OpenAI Responses API (vLLM, SGLang, LiteLLM, a gateway): enter its full base URL including the API prefix, plus an optional model name for servers that do not list models ([guide](docs/llama-cpp-and-custom-endpoints.md))
+- All of them take an **optional API key** in the same settings block, for a server started behind one; leave it blank and requests stay unauthenticated
 
-> **Note:** Chrome may prompt you to allow local network access. This is only used to connect to local LM Studio/Ollama servers.
+> **Note:** Chrome may prompt you to allow local network access. This is only used to connect to local LM Studio, Ollama, or llama.cpp servers.
 
 ## HTTPS & Docker
 

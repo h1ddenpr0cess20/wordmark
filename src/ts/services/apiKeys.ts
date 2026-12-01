@@ -2,13 +2,15 @@
  * API key and local-provider URL management for the settings UI.
  *
  * @remarks
- * Wires the API-keys settings tab: reads/writes keys and the LM Studio/Ollama
- * base URLs to localStorage, mirrors them onto the {@link config} object, and
- * refreshes dependent UI (model selector, tool settings, feature status).
+ * Wires the API-keys settings tab: reads/writes keys and the base URLs of the
+ * self-hosted/compatible servers (LM Studio, Ollama, llama.cpp, and a custom
+ * OpenAI-compatible endpoint) to localStorage, mirrors them onto the
+ * {@link config} object, and refreshes dependent UI (model selector, tool
+ * settings, feature status).
  *
- * Local providers carry an optional key of their own — LM Studio and Ollama can
- * both be started behind one — saved from their block alongside the base URL
- * rather than with the cloud keys, since it is a property of that server.
+ * These servers carry an optional key of their own, saved from their block
+ * alongside the base URL rather than with the cloud keys, since it is a
+ * property of that server.
  */
 
 import { icon } from "../utils/icons.ts";
@@ -16,7 +18,13 @@ import { updateFeatureStatus, updateModelSelector } from "../components/settings
 import { refreshToolSettingsUI } from "../components/tools.ts";
 import { config } from "../../config/config.ts";
 import { state } from "../init/state.ts";
-import { API_KEYS_STORAGE_PREFIX, loadApiKeysIntoConfig, loadLocalServerUrlsIntoConfig } from "./apiKeyStorage.ts";
+import {
+  API_KEYS_STORAGE_PREFIX,
+  SERVER_URL_STORAGE_KEYS,
+  loadApiKeysIntoConfig,
+  loadLocalServerUrlsIntoConfig,
+  serviceBaseUrlFromStored,
+} from "./apiKeyStorage.ts";
 import { STORAGE_KEYS } from "../utils/storage/storage.ts";
 import { isLocalService } from "./providers.ts";
 import { EMBEDDING_MODEL_STORAGE_KEY } from "./embeddings.ts";
@@ -27,8 +35,6 @@ import { createScopedLogger } from "../utils/logger.ts";
 
 const logApiKeys = createScopedLogger("api-keys");
 
-const LMSTUDIO_SERVER_URL_KEY = STORAGE_KEYS.lmStudioServerUrl;
-const OLLAMA_SERVER_URL_KEY = STORAGE_KEYS.ollamaServerUrl;
 const API_KEYS_INIT_MAX_RETRIES = 40;
 const API_KEYS_INIT_RETRY_DELAY = 150;
 
@@ -38,14 +44,32 @@ const apiKeyInputs: Record<string, HTMLInputElement | null> = {
   openrouter: null,
 };
 
+/**
+ * A settings block for a server with a user-supplied base URL. Element ids
+ * follow one pattern from `idPrefix`: `<prefix>-server-url`, `<prefix>-api-key`,
+ * `save-<prefix>-url`, `<prefix>-model` (when `hasModelInput`), and the
+ * `.<prefix>-action-buttons` status anchor.
+ */
+interface ServerSettingsForm {
+  serviceKey: string;
+  idPrefix: string;
+  label: string;
+  hasModelInput?: boolean;
+  url: HTMLInputElement | null;
+  key: HTMLInputElement | null;
+  model: HTMLInputElement | null;
+  save: HTMLElement | null;
+}
+
+const SERVER_FORMS: ServerSettingsForm[] = [
+  { serviceKey: "lmstudio", idPrefix: "lmstudio", label: "LM Studio" },
+  { serviceKey: "ollama", idPrefix: "ollama", label: "Ollama" },
+  { serviceKey: "llamacpp", idPrefix: "llamacpp", label: "llama.cpp" },
+  { serviceKey: "custom", idPrefix: "custom", label: "Custom endpoint", hasModelInput: true },
+].map(form => ({ ...form, url: null, key: null, model: null, save: null }));
+
 let saveApiKeysButton: HTMLElement | null = null;
 let embeddingModelSelect: HTMLSelectElement | null = null;
-let lmStudioServerUrlInput: HTMLInputElement | null = null;
-let lmStudioApiKeyInput: HTMLInputElement | null = null;
-let saveLmStudioUrlButton: HTMLElement | null = null;
-let ollamaServerUrlInput: HTMLInputElement | null = null;
-let ollamaApiKeyInput: HTMLInputElement | null = null;
-let saveOllamaUrlButton: HTMLElement | null = null;
 let apiKeysEventHandlersApplied = false;
 let shownApiKeyWarnings: Set<string> | null = null;
 
@@ -79,15 +103,10 @@ function initApiKeys(retryCount: number = 0) {
   const xaiInput = document.getElementById("xai-api-key") as HTMLInputElement | null;
   const openrouterInput = document.getElementById("openrouter-api-key") as HTMLInputElement | null;
   const saveKeysButton = document.getElementById("save-api-keys");
-  const lmStudioUrlInput = document.getElementById("lmstudio-server-url") as HTMLInputElement | null;
-  const lmStudioKeyInput = document.getElementById("lmstudio-api-key") as HTMLInputElement | null;
-  const saveLmStudioButton = document.getElementById("save-lmstudio-url");
-  const ollamaUrlInput = document.getElementById("ollama-server-url") as HTMLInputElement | null;
-  const ollamaKeyInput = document.getElementById("ollama-api-key") as HTMLInputElement | null;
-  const saveOllamaButton = document.getElementById("save-ollama-url");
   const embeddingSelect = document.getElementById("embedding-model") as HTMLSelectElement | null;
+  const serverUrlInputs = SERVER_FORMS.map(form => document.getElementById(`${form.idPrefix}-server-url`));
 
-  const essentialReady = Boolean(saveKeysButton && (openaiInput || xaiInput || openrouterInput || lmStudioUrlInput || ollamaUrlInput));
+  const essentialReady = Boolean(saveKeysButton && (openaiInput || xaiInput || openrouterInput || serverUrlInputs.some(Boolean)));
 
   if (!essentialReady) {
     if (retryCount < API_KEYS_INIT_MAX_RETRIES) {
@@ -102,12 +121,14 @@ function initApiKeys(retryCount: number = 0) {
   apiKeyInputs.xai = xaiInput;
   apiKeyInputs.openrouter = openrouterInput;
   saveApiKeysButton = saveKeysButton;
-  lmStudioServerUrlInput = lmStudioUrlInput;
-  lmStudioApiKeyInput = lmStudioKeyInput;
-  saveLmStudioUrlButton = saveLmStudioButton;
-  ollamaServerUrlInput = ollamaUrlInput;
-  ollamaApiKeyInput = ollamaKeyInput;
-  saveOllamaUrlButton = saveOllamaButton;
+  for (const form of SERVER_FORMS) {
+    form.url = document.getElementById(`${form.idPrefix}-server-url`) as HTMLInputElement | null;
+    form.key = document.getElementById(`${form.idPrefix}-api-key`) as HTMLInputElement | null;
+    form.model = form.hasModelInput
+      ? document.getElementById(`${form.idPrefix}-model`) as HTMLInputElement | null
+      : null;
+    form.save = document.getElementById(`save-${form.idPrefix}-url`);
+  }
   embeddingModelSelect = embeddingSelect;
 
   if (!apiKeysEventHandlersApplied) {
@@ -119,7 +140,7 @@ function initApiKeys(retryCount: number = 0) {
       }
     });
 
-    for (const input of [lmStudioServerUrlInput, lmStudioApiKeyInput, ollamaServerUrlInput, ollamaApiKeyInput]) {
+    for (const input of SERVER_FORMS.flatMap(form => [form.url, form.key, form.model])) {
       if (input) {
         input.addEventListener("click", (event: Event) => {
           event.stopPropagation();
@@ -168,18 +189,11 @@ function initApiKeys(retryCount: number = 0) {
       });
     }
 
-    if (saveLmStudioUrlButton) {
-      saveLmStudioUrlButton.addEventListener("click", (event: Event) => {
+    for (const form of SERVER_FORMS) {
+      form.save?.addEventListener("click", (event: Event) => {
         event.preventDefault();
         event.stopPropagation();
-        saveLmStudioServerUrl();
-      });
-    }
-    if (saveOllamaUrlButton) {
-      saveOllamaUrlButton.addEventListener("click", (event: Event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        saveOllamaServerUrl();
+        saveLocalServerSettings(form);
       });
     }
 
@@ -188,17 +202,6 @@ function initApiKeys(retryCount: number = 0) {
 
   loadApiKeys();
 };
-
-/** Identifies a local provider whose base URL and optional key are user-configurable. */
-interface LocalServerSettingsConfig {
-  input: HTMLInputElement | null;
-  keyInput: HTMLInputElement | null;
-  storageKey: string;
-  serviceKey: "lmstudio" | "ollama";
-  statusClass: string;
-  anchorSelector: string;
-  label: string;
-}
 
 /**
  * Persists a local provider's optional API key: stores it under the same
@@ -224,47 +227,93 @@ function saveLocalServerApiKey(keyInput: HTMLInputElement | null, serviceKey: st
 }
 
 /**
- * Persists a local provider's settings: normalizes the base URL, mirrors it onto
- * the config (with a `/v1` suffix), saves the optional API key, refreshes the
- * model list, and shows a status note. Shared by the LM Studio and Ollama savers.
+ * Normalizes a server URL typed into a settings block for storage.
+ *
+ * @remarks
+ * Local servers are stored without the `/v1` API prefix (it is appended when
+ * the URL is used). A custom endpoint's URL is stored as entered, minus
+ * trailing slashes, since its prefix is part of what the user is telling us.
+ *
+ * A URL typed without a scheme is taken as `http://`.
+ *
+ * @returns The URL to store, or `null` when it is not an http(s) URL.
+ */
+export function normalizeServerUrlInput(serviceKey: string, raw: string): string | null {
+  let trimmed = raw.trim();
+  // "localhost:1234" or "192.168.1.5:8080" without a scheme means plain http.
+  if (trimmed && !/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    trimmed = `http://${trimmed}`;
+  }
+  const value = serviceKey === "custom"
+    ? trimmed.replace(/\/+$/, "")
+    : normalizeServerBaseUrl(trimmed);
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * Persists a server block's settings: normalizes and stores the base URL,
+ * mirrors it onto the config, saves the optional API key (and typed model for
+ * the custom endpoint), refreshes the model list, and shows a status note.
  *
  * @remarks
  * The key is saved before the model fetch so the refreshed request carries it,
  * which is also how a wrong key surfaces immediately as a failed fetch.
  */
-function saveLocalServerSettings({ input, keyInput, storageKey, serviceKey, statusClass, anchorSelector, label }: LocalServerSettingsConfig) {
+function saveLocalServerSettings(form: ServerSettingsForm) {
+  const { serviceKey, label } = form;
+  const statusClass = `${form.idPrefix}-status`;
+  const anchorSelector = `.${form.idPrefix}-action-buttons`;
+  const storageKey = SERVER_URL_STORAGE_KEYS[serviceKey];
   try {
-    if (input && input.value) {
-      const serverUrl = normalizeServerBaseUrl(input.value);
-
-      localStorage.setItem(storageKey, serverUrl);
-
-      const hasKey = saveLocalServerApiKey(keyInput, serviceKey);
-
-      const service = config && config.services && config.services[serviceKey];
-      if (service) {
-        service.baseUrl = `${serverUrl}/v1`;
-
-        if (typeof service.fetchAndUpdateModels === "function") {
-          service.fetchAndUpdateModels().catch(error => {
-            console.error(`Error fetching ${label} models after URL update:`, error);
-          });
-        }
-      }
-
-      refreshApiDependentUi();
-
-      showInlineStatus(
-        statusClass,
-        anchorSelector,
-        hasKey ? `${label} URL and API key saved successfully!` : `${label} settings saved successfully!`,
-        "success",
-      );
-
-      logApiKeys(`${label} settings saved to localStorage:`, serverUrl, hasKey ? "(with API key)" : "(no API key)");
-    } else {
-      showInlineStatus(statusClass, anchorSelector, `Please enter a valid ${label} Base URL`, "error");
+    const serverUrl = form.url && form.url.value ? normalizeServerUrlInput(serviceKey, form.url.value) : null;
+    if (!serverUrl || !storageKey) {
+      showInlineStatus(statusClass, anchorSelector, `Please enter a valid ${label} base URL (http:// or https://)`, "error");
+      return;
     }
+
+    localStorage.setItem(storageKey, serverUrl);
+    form.url!.value = serverUrl;
+
+    const hasKey = saveLocalServerApiKey(form.key, serviceKey);
+
+    if (form.model) {
+      const model = form.model.value.trim();
+      if (model) {
+        localStorage.setItem(STORAGE_KEYS.customModel, model);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.customModel);
+      }
+    }
+
+    const service = config && config.services && config.services[serviceKey];
+    if (service) {
+      service.baseUrl = serviceBaseUrlFromStored(serviceKey, serverUrl);
+
+      if (typeof service.fetchAndUpdateModels === "function") {
+        service.fetchAndUpdateModels().catch(error => {
+          console.error(`Error fetching ${label} models after URL update:`, error);
+        });
+      }
+    }
+
+    refreshApiDependentUi();
+
+    showInlineStatus(
+      statusClass,
+      anchorSelector,
+      hasKey ? `${label} URL and API key saved successfully!` : `${label} settings saved successfully!`,
+      "success",
+    );
+
+    logApiKeys(`${label} settings saved to localStorage:`, serverUrl, hasKey ? "(with API key)" : "(no API key)");
   } catch (error) {
     console.error(`Error saving ${label} settings:`, error);
     showInlineStatus(statusClass, anchorSelector, `Error saving ${label} settings`, "error");
@@ -272,38 +321,36 @@ function saveLocalServerSettings({ input, keyInput, storageKey, serviceKey, stat
 }
 
 /**
- * Populates a local provider's URL input from localStorage (mirroring the value
- * onto the config with a `/v1` suffix and refreshing models), or, when nothing
- * is stored, back-fills the input from the config's existing base URL with the
- * `/v1` suffix stripped. The optional API key field is filled from the same
- * per-service storage the cloud keys use. Shared by the LM Studio and Ollama
- * loaders.
+ * Populates a server block from localStorage (mirroring the URL onto the
+ * config and refreshing models), or, when nothing is stored, back-fills the
+ * URL input from the config's existing base URL (with `/v1` stripped for the
+ * local servers). The optional API key field is filled from the same
+ * per-service storage the cloud keys use.
  */
-function loadLocalServerSettings(
-  input: HTMLInputElement | null,
-  keyInput: HTMLInputElement | null,
-  storageKey: string,
-  serviceKey: "lmstudio" | "ollama",
-  label: string,
-) {
-  if (keyInput) {
+function loadLocalServerSettings(form: ServerSettingsForm) {
+  const { serviceKey, label } = form;
+  const service = config && config.services && config.services[serviceKey];
+  if (form.key) {
     const storedKey = localStorage.getItem(`${API_KEYS_STORAGE_PREFIX}${serviceKey}`);
     if (storedKey) {
-      keyInput.value = storedKey;
-      if (config && config.services && config.services[serviceKey]) {
-        config.services[serviceKey].apiKey = storedKey;
+      form.key.value = storedKey;
+      if (service) {
+        service.apiKey = storedKey;
       }
     } else {
-      keyInput.value = config?.services?.[serviceKey]?.apiKey || "";
+      form.key.value = service?.apiKey || "";
     }
   }
-  if (!input) return;
-  const storedUrl = localStorage.getItem(storageKey);
-  const service = config && config.services && config.services[serviceKey];
+  if (form.model) {
+    form.model.value = localStorage.getItem(STORAGE_KEYS.customModel) || "";
+  }
+  if (!form.url) return;
+  const storageKey = SERVER_URL_STORAGE_KEYS[serviceKey];
+  const storedUrl = storageKey ? localStorage.getItem(storageKey) : null;
   if (storedUrl) {
-    input.value = storedUrl;
+    form.url.value = storedUrl;
     if (service) {
-      service.baseUrl = `${storedUrl}/v1`;
+      service.baseUrl = serviceBaseUrlFromStored(serviceKey, storedUrl);
       if (typeof service.fetchAndUpdateModels === "function") {
         service.fetchAndUpdateModels().catch((error: unknown) => {
           console.error(`Error fetching ${label} models on load:`, error);
@@ -311,54 +358,16 @@ function loadLocalServerSettings(
       }
     }
   } else if (service && service.baseUrl) {
-    let configUrl = service.baseUrl;
-    if (configUrl.endsWith("/v1")) {
-      configUrl = configUrl.slice(0, -3);
-    }
-    input.value = configUrl;
+    form.url.value = serviceKey === "custom" ? service.baseUrl : service.baseUrl.replace(/\/v1$/, "");
   }
 }
-
-/**
- * Persists the LM Studio base URL and optional API key, normalizing the URL,
- * mirroring it onto the config (with a `/v1` suffix), refreshing the model list,
- * and showing a status note.
- */
-function saveLmStudioServerUrl() {
-  saveLocalServerSettings({
-    input: lmStudioServerUrlInput,
-    keyInput: lmStudioApiKeyInput,
-    storageKey: LMSTUDIO_SERVER_URL_KEY,
-    serviceKey: "lmstudio",
-    statusClass: "lmstudio-status",
-    anchorSelector: ".lmstudio-action-buttons",
-    label: "LM Studio",
-  });
-};
-
-/**
- * Persists the Ollama base URL and optional API key, normalizing the URL,
- * mirroring it onto the config (with a `/v1` suffix), refreshing the model list,
- * and showing a status note.
- */
-function saveOllamaServerUrl() {
-  saveLocalServerSettings({
-    input: ollamaServerUrlInput,
-    keyInput: ollamaApiKeyInput,
-    storageKey: OLLAMA_SERVER_URL_KEY,
-    serviceKey: "ollama",
-    statusClass: "ollama-status",
-    anchorSelector: ".ollama-action-buttons",
-    label: "Ollama",
-  });
-};
 
 /**
  * Rebuilds the embedding-model dropdown for the active provider.
  *
  * @remarks
- * Enabled only when the active service is a local provider (LM Studio /
- * Ollama) that reported at least one embedding model; otherwise it is grayed
+ * Enabled only when the active service is a self-hosted/compatible provider
+ * that reported at least one embedding model; otherwise it is grayed
  * out. Options are an auto-detect default plus every embedding model the
  * provider listed; a stored model missing from the list is kept as an option
  * since it is still the one {@link resolveEmbeddingModel} will use.
@@ -478,8 +487,7 @@ function loadApiKeys() {
         }
       }
     }
-    loadLocalServerSettings(lmStudioServerUrlInput, lmStudioApiKeyInput, LMSTUDIO_SERVER_URL_KEY, "lmstudio", "LM Studio");
-    loadLocalServerSettings(ollamaServerUrlInput, ollamaApiKeyInput, OLLAMA_SERVER_URL_KEY, "ollama", "Ollama");
+    SERVER_FORMS.forEach(loadLocalServerSettings);
     refreshEmbeddingModelUI();
     logApiKeys("API keys loaded from localStorage");
 
@@ -528,8 +536,6 @@ function showApiKeyStatus(message: string, type: string = "success") {
 
 export {
   initApiKeys,
-  saveLmStudioServerUrl,
-  saveOllamaServerUrl,
   saveApiKeys,
   loadApiKeys,
   ensureApiKeysLoaded,

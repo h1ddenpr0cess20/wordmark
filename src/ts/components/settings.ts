@@ -24,6 +24,8 @@ type FormControl = HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HT
 const MODEL_STATUS_SERVICE_LABELS: Record<string, string> = {
   lmstudio: "LM Studio",
   ollama: "Ollama",
+  llamacpp: "llama.cpp",
+  custom: "Custom endpoint",
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
@@ -102,6 +104,8 @@ export function updateHeaderInfo() {
       case "openrouter": displayName = "OpenRouter"; break;
       case "lmstudio": displayName = "LM Studio (Local)"; break;
       case "ollama": displayName = "Ollama (Local)"; break;
+      case "llamacpp": displayName = "llama.cpp (Local)"; break;
+      case "custom": displayName = "Custom (OpenAI-compatible)"; break;
       default: displayName = serviceKey ? (serviceKey.charAt(0).toUpperCase() + serviceKey.slice(1)) : "";
       }
       if (displayName) {
@@ -510,6 +514,12 @@ export function populateServiceSelector() {
       break;
     case "ollama":
       displayName = "Ollama (Local)";
+      break;
+    case "llamacpp":
+      displayName = "llama.cpp (Local)";
+      break;
+    case "custom":
+      displayName = "Custom (OpenAI-compatible)";
       break;
     default:
       displayName = serviceKey.charAt(0).toUpperCase() + serviceKey.slice(1);

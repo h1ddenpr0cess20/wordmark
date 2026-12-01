@@ -114,7 +114,9 @@
 }
 
 .lmstudio-action-buttons,
-.ollama-action-buttons {
+.ollama-action-buttons,
+.llamacpp-action-buttons,
+.custom-action-buttons {
   display: flex;
   justify-content: center;
   margin: 10px 0;
@@ -123,7 +125,9 @@
 }
 .service-status,
 .lmstudio-status,
-.ollama-status {
+.ollama-status,
+.llamacpp-status,
+.custom-status {
   text-align: center;
   padding: 8px 12px;
   border-radius: 6px;
@@ -134,7 +138,9 @@
 
 .service-status.success,
 .lmstudio-status.success,
-.ollama-status.success {
+.ollama-status.success,
+.llamacpp-status.success,
+.custom-status.success {
   background-color: color-mix(in srgb, var(--success-color) 10%, transparent);
   color: var(--success-color);
   border: 1px solid color-mix(in srgb, var(--success-color) 30%, transparent);
@@ -142,7 +148,9 @@
 
 .service-status.error,
 .lmstudio-status.error,
-.ollama-status.error {
+.ollama-status.error,
+.llamacpp-status.error,
+.custom-status.error {
   background-color: var(--error-bg);
   color: var(--error-text);
   border: 1px solid var(--error-text);

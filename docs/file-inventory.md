@@ -100,7 +100,7 @@ Purpose: quick orientation to the current project layout, key entry points, and 
 
 ## Features & Flows
 - Chat/Streaming: `services/api.ts` + `services/streaming.ts`; messages rendered in `components/messages.ts`.
-- Services & Models: `config/config.ts` defines the hosted OpenAI and xAI providers plus local connectors for LM Studio and Ollama; per-provider behavior is centralized in `services/providers.ts` (dynamic model fetching described in `docs/services.md`).
+- Services & Models: `config/config.ts` defines the hosted OpenAI and xAI providers plus local connectors for LM Studio, Ollama, and llama.cpp and a custom OpenAI-compatible endpoint (the last two built by `compatibleService`); per-provider behavior is centralized in `services/providers.ts` (dynamic model fetching described in `docs/services.md`).
 - Images: upload (attachments) plus generation/edit — OpenAI `image_generation` and xAI image tools, with outputs processed in `services/streaming/imageGeneration.ts`.
 - Tool Calling: toggled in Settings; the catalogue/handlers live under `services/api/` (`toolManager.ts` facade + `tools/` sub-modules + `staticTools.ts`; see `docs/tool-calling.md`).
 - Memory: optional, local‑only storage; UI + prompt injection (see `docs/memory.md`).

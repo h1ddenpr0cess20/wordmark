@@ -23,6 +23,10 @@ export const STORAGE_KEYS = {
 
   lmStudioServerUrl: "wordmark_lmstudio_server_url",
   ollamaServerUrl: "wordmark_ollama_server_url",
+  llamaCppServerUrl: "wordmark_llamacpp_server_url",
+  customServerUrl: "wordmark_custom_server_url",
+  /** Model id typed for the custom endpoint, for servers that do not list models. */
+  customModel: "wordmark_custom_model",
 
   toolPreferences: "wordmark_tool_preferences",
   mcpServers: "mcp_servers",

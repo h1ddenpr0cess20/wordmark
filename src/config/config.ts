@@ -8,8 +8,8 @@
  */
 import { state } from "../ts/init/state.ts";
 import { uiHooks } from "../ts/init/uiHooks.ts";
-import { apiKeyStorageKey } from "../ts/utils/storage/storage.ts";
-import type { Config, ModelListItem } from "../types/config.ts";
+import { STORAGE_KEYS, apiKeyStorageKey } from "../ts/utils/storage/storage.ts";
+import type { Config, ModelListItem, ServiceConfig } from "../types/config.ts";
 
 /**
  * Re-export of the console-logging installer.
@@ -140,6 +140,134 @@ function providerAuthHeaders(service: { apiKey?: string }, serviceKey: string): 
     }
     const trimmed = typeof service.apiKey === "string" ? service.apiKey.trim() : "";
     return trimmed ? { "Authorization": `Bearer ${trimmed}` } : {};
+}
+
+/**
+ * Pulls model ids out of an OpenAI-compatible `/models` response.
+ *
+ * @remarks
+ * Accepts the standard `{ data: [{ id }] }` shape, a bare array of ids, and a
+ * `{ models: [...] }` list of ids or `{ id | name | model }` objects, which
+ * llama.cpp's `llama-server` also returns alongside `data`.
+ *
+ * @returns The ids, or `null` when the shape is unrecognized.
+ */
+export function parseModelIds(data: unknown): string[] | null {
+    const ids = (items: unknown[]): string[] => items
+        .map(item => {
+            if (typeof item === "string") return item;
+            if (item && typeof item === "object") {
+                const entry = item as ModelListItem;
+                return entry.id || entry.name || entry.model;
+            }
+            return undefined;
+        })
+        .filter((id): id is string => typeof id === "string" && id.length > 0);
+    if (Array.isArray(data)) {
+        return ids(data);
+    }
+    if (data && typeof data === "object") {
+        const record = data as { data?: unknown; models?: unknown };
+        if (Array.isArray(record.data)) return ids(record.data);
+        if (Array.isArray(record.models)) return ids(record.models);
+    }
+    return null;
+}
+
+/**
+ * Reads the model id typed for the custom endpoint, or `""`.
+ */
+function storedCustomModel(): string {
+    try {
+        return (localStorage.getItem(STORAGE_KEYS.customModel) || "").trim();
+    } catch {
+        return "";
+    }
+}
+
+/**
+ * Builds a provider entry for a self-hosted or third-party server that speaks
+ * the OpenAI Responses API (llama.cpp's `llama-server`, vLLM, SGLang, LiteLLM,
+ * and the like).
+ *
+ * @param options.label - Name used in logs and status messages.
+ * @param options.serviceKey - Key under `config.services`, for the stored API key.
+ * @param options.baseUrl - Default base URL including the API prefix (e.g.
+ *   `/v1`); empty when the user must supply one.
+ * @param options.defaultModel - Model preferred when the server lists it.
+ * @param options.manualModel - Returns a model id the user typed, used when the
+ *   server does not list models (or lists none).
+ */
+function compatibleService(options: {
+    label: string;
+    serviceKey: string;
+    baseUrl: string;
+    defaultModel: string;
+    manualModel?: () => string;
+}): ServiceConfig {
+    const { label, serviceKey, manualModel } = options;
+    return {
+        baseUrl: options.baseUrl,
+        apiKey: "",
+        models: [],
+        embeddingModels: [],
+        defaultModel: options.defaultModel,
+        modelsFetching: false,
+
+        /**
+         * Fetches the server's `/models` list, separates embedding models from
+         * chat models, and refreshes the dropdown. A typed model id is added
+         * to the list, and used alone when the server lists nothing.
+         */
+        async fetchAndUpdateModels() {
+            const apiRoot = this.baseUrl.replace(/\/+$/, "");
+            const typed = manualModel ? manualModel() : "";
+            if (!apiRoot) {
+                this.models = typed ? [typed] : ["Set base URL to load models"];
+                notifyModelsUpdated(this, false);
+                return;
+            }
+            this.modelsFetching = true;
+            const endpoint = `${apiRoot}/models`;
+            console.info(`Fetching ${label} models from: ${endpoint}`);
+            let listed: string[] | null = null;
+            try {
+                const response = await fetch(endpoint, { headers: providerAuthHeaders(this, serviceKey) });
+                if (!response.ok) {
+                    console.error(`Error fetching ${label} models: ${response.status} ${response.statusText}`);
+                } else {
+                    const data = await response.json();
+                    listed = parseModelIds(data);
+                    if (!listed) {
+                        console.error(`Unexpected ${label} /models response format:`, data);
+                    }
+                }
+            } catch (error) {
+                console.error(`Failed to fetch or parse ${label} models:`, error);
+            } finally {
+                this.modelsFetching = false;
+            }
+
+            const isEmbeddingModel = (id: string) => /embed/i.test(id);
+            const all = [...new Set(listed || [])];
+            this.embeddingModels = all.filter(isEmbeddingModel).sort();
+            const chat = all.filter(id => !isEmbeddingModel(id)).sort();
+            if (typed && !chat.includes(typed)) {
+                chat.unshift(typed);
+            }
+
+            let fetchError = false;
+            if (chat.length > 0) {
+                this.models = chat;
+            } else if (listed) {
+                this.models = ["No models found on server"];
+            } else {
+                this.models = [`Error: Failed to connect to ${label}`];
+                fetchError = true;
+            }
+            notifyModelsUpdated(this, fetchError);
+        },
+    };
 }
 
 /**
@@ -392,6 +520,23 @@ export const config: Config = {
                 notifyModelsUpdated(this, fetchError);
             },
         },
+
+        llamacpp: compatibleService({
+            label: "llama.cpp",
+            serviceKey: "llamacpp",
+            baseUrl: "http://localhost:8080/v1",
+            // llama-server serves whatever model it was started with, under
+            // its file name or `--alias`, so there is no meaningful default.
+            defaultModel: "",
+        }),
+
+        custom: compatibleService({
+            label: "custom endpoint",
+            serviceKey: "custom",
+            baseUrl: "",
+            defaultModel: "",
+            manualModel: storedCustomModel,
+        }),
 
         xai: {
             baseUrl: "https://api.x.ai/v1",

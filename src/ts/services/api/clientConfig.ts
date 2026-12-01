@@ -64,7 +64,7 @@ export function isSelectableModelId(value: unknown): value is string {
   if (value === "loading" || value === "no-models" || value === "error") {
     return false;
   }
-  return !value.startsWith("Error") && !value.startsWith("No models") && !value.startsWith("Set API key");
+  return !value.startsWith("Error") && !value.startsWith("No models") && !value.startsWith("Set API key") && !value.startsWith("Set base URL");
 }
 
 /**

@@ -32,7 +32,7 @@ API Keys (where to put them)
 
 - Open Settings (gear button), then the API Keys tab.
 - Main AI providers wired into Wordmark:
-  - OpenAI and xAI (hosted) plus LM Studio and Ollama (local OpenAI-compatible servers).
+  - OpenAI and xAI (hosted) plus LM Studio, Ollama, and llama.cpp (local OpenAI-compatible servers), and a custom endpoint for any other Responses API server (see docs/llama-cpp-and-custom-endpoints.md).
 - Tool toggles live under Settings → Tools. The built-in weather helper relies on Open-Meteo (no key); OpenAI web search uses your primary provider key. MCP servers manage credentials on their side.
 
 Local Models
