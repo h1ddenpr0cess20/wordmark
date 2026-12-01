@@ -66,6 +66,37 @@ async function readAppAsset(url) {
 
 let mainWindow = null;
 
+/** Schemes handed to the OS. Anything else (file:, smb:, custom protocol handlers) can launch local programs. */
+const EXTERNAL_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
+
+function openExternalSafely(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (!EXTERNAL_PROTOCOLS.has(parsed.protocol)) {
+    console.warn(`Blocked opening external URL with scheme ${parsed.protocol}`);
+    return;
+  }
+  shell.openExternal(parsed.href).catch(error => console.warn("Failed to open external URL:", error));
+}
+
+/** A free path in the downloads folder for a suggested file name, never outside it and never overwriting. */
+function downloadPathFor(suggestedName) {
+  const downloads = app.getPath("downloads");
+  const cleaned = path.basename(String(suggestedName || "")).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim();
+  const base = cleaned && !/^\.+$/.test(cleaned) ? cleaned : "download";
+  const ext = path.extname(base);
+  const stem = base.slice(0, base.length - ext.length);
+  let candidate = path.join(downloads, base);
+  for (let n = 1; fs.existsSync(candidate) && n < 1000; n += 1) {
+    candidate = path.join(downloads, `${stem} (${n})${ext}`);
+  }
+  return candidate;
+}
+
 async function createWindow() {
   if (!fs.existsSync(path.join(DIST_DIR, "index.html"))) {
     throw new Error(`Build not found at ${DIST_DIR}. Run "npm run build" in the project root first.`);
@@ -95,7 +126,7 @@ async function createWindow() {
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (!url.startsWith(`${APP_ORIGIN}/`)) {
-      shell.openExternal(url);
+      openExternalSafely(url);
       return { action: "deny" };
     }
     return { action: "allow" };
@@ -104,16 +135,20 @@ async function createWindow() {
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(`${APP_ORIGIN}/`)) {
       event.preventDefault();
-      shell.openExternal(url);
+      openExternalSafely(url);
     }
   });
 
-  mainWindow.webContents.session.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(permission === "geolocation" || permission === "media");
+  // Location and microphone are granted to the app itself only, never to an
+  // embedded third-party frame (e.g. a YouTube embed in a chat message).
+  const GRANTED_PERMISSIONS = new Set(["geolocation", "media"]);
+  const fromApp = url => typeof url === "string" && url.startsWith(`${APP_ORIGIN}/`);
+  mainWindow.webContents.session.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    callback(GRANTED_PERMISSIONS.has(permission) && fromApp(details?.requestingUrl));
   });
 
   mainWindow.webContents.session.on("will-download", (_event, item) => {
-    item.setSavePath(path.join(app.getPath("downloads"), item.getFilename()));
+    item.setSavePath(downloadPathFor(item.getFilename()));
   });
 
   mainWindow.on("closed", () => {
