@@ -20,10 +20,25 @@ const DOMPURIFY_CONFIG = {
   ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|cid|xmpp|https:\/\/www\.youtube\.com\/embed\/|https:\/\/www\.youtube-nocookie\.com\/embed\/):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
   ADD_TAGS: [],
   ADD_ATTR: [],
-  FORBID_TAGS: ["script", "object", "embed", "link"],
+  // Form controls are dropped so model output (which can carry text injected
+  // through web search or MCP results) cannot render a working form. `input`
+  // stays for Markdown task-list checkboxes and is forced to a disabled
+  // checkbox below.
+  FORBID_TAGS: ["script", "object", "embed", "link", "form", "button", "select", "option", "optgroup", "datalist", "textarea", "dialog"],
   FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover"],
   ALLOW_DATA_ATTR: false,
+  // Prefixes `id`/`name` with `user-content-` so rendered content cannot
+  // shadow the app's own element ids or clobber DOM properties.
+  SANITIZE_NAMED_PROPS: true,
 };
+
+/**
+ * Inline-style properties that let content leave its message bubble: pinned
+ * overlays, stacking above the app's own UI, or being shifted over it.
+ */
+const ESCAPING_STYLE_PROPERTIES = [
+  "position", "inset", "top", "right", "bottom", "left", "z-index", "transform", "translate", "rotate", "scale",
+];
 
 /**
  * Sanitizes HTML with DOMPurify using a media-friendly allowlist that permits
@@ -51,6 +66,19 @@ export function sanitizeWithMedia(html: string) {
       iframe.setAttribute("frameborder", "0");
       iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
     }
+  });
+  tempDiv.querySelectorAll<HTMLElement>("[style]").forEach((element) => {
+    ESCAPING_STYLE_PROPERTIES.forEach(property => element.style.removeProperty(property));
+    if (!element.getAttribute("style")?.trim()) {
+      element.removeAttribute("style");
+    }
+  });
+  tempDiv.querySelectorAll("input").forEach((input) => {
+    if (input.getAttribute("type") !== "checkbox") {
+      input.remove();
+      return;
+    }
+    input.setAttribute("disabled", "");
   });
   const images = tempDiv.querySelectorAll("img");
   images.forEach((img) => {
