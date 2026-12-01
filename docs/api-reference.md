@@ -269,7 +269,7 @@ Registers a new MCP server as a tool.
   - `server_url` (string) - Server endpoint URL
   - `displayName` (string) - Display name
   - `description` (string) - Server description
-  - `require_approval` (string) - Approval setting
+  - `require_approval` (string) - `"always"` (default; the user is asked before each call) or `"never"`. Any other value is treated as `"always"`.
 - `options` (Object)
   - `silent` (boolean) - Skip UI updates
 
@@ -279,7 +279,7 @@ Registers a new MCP server as a tool.
 ```javascript
 registerMcpServer({
   server_label: 'weather-api',
-  server_url: 'http://localhost:3000',
+  server_url: 'https://weather.example.com/mcp',
   displayName: 'Weather API',
   description: 'Real-time weather data'
 });

@@ -103,6 +103,33 @@ function refreshToolingState(options: { checkAvailability?: boolean } = {}) {
   }
 }
 
+/**
+ * Allowed shape for a server label. The provider uses the label to namespace
+ * the server's tools and rejects labels with spaces or punctuation.
+ */
+export const MCP_SERVER_LABEL_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/**
+ * Validates an MCP server URL.
+ *
+ * @returns An error message for the user, or `null` when the URL is usable.
+ */
+export function validateMcpServerUrl(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "Please enter a valid URL (e.g., https://example.com/mcp)";
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return "MCP server URLs must start with https:// or http://";
+  }
+  if (url.username || url.password) {
+    return "Do not put credentials in the MCP server URL; they would be sent to the AI provider in every request.";
+  }
+  return null;
+}
+
 /** Reads the add-server form, validates it, and registers the new server. */
 function handleAddServer() {
   const nameInput = document.getElementById("mcp-server-name") as HTMLInputElement | null;
@@ -119,7 +146,7 @@ function handleAddServer() {
   const displayName = nameInput.value.trim();
   const server_label = labelInput.value.trim();
   const server_url = urlInput.value.trim();
-  const require_approval = approvalInput.value;
+  const require_approval = approvalInput.value === "never" ? "never" : "always";
   const description = descriptionInput?.value.trim();
 
   const requiredFields: Array<[value: string, message: string]> = [
@@ -136,12 +163,17 @@ function handleAddServer() {
     }
   }
 
-  try {
-    const url = new URL(server_url);
-    void url;
-  } catch {
+  const urlError = validateMcpServerUrl(server_url);
+  if (urlError) {
     if (showNotification) {
-      showNotification("Please enter a valid URL (e.g., http://localhost:9404/mcp)", "error");
+      showNotification(urlError, "error");
+    }
+    return;
+  }
+
+  if (!MCP_SERVER_LABEL_PATTERN.test(server_label)) {
+    if (showNotification) {
+      showNotification("Server label may only use letters, numbers, underscores, and hyphens, and must start with a letter.", "error");
     }
     return;
   }

@@ -146,3 +146,21 @@ test("requestMcpServerRemoval uses fallback label and does nothing when cancelle
   assert.equal(stored.length, 1);
   assert.equal(stored[0].server_label, "first");
 });
+
+test("validateMcpServerUrl accepts http(s) and rejects other schemes and embedded credentials", async () => {
+  const { validateMcpServerUrl } = await import("../src/ts/services/mcpServers.ts");
+  assert.equal(validateMcpServerUrl("https://example.com/mcp"), null);
+  assert.equal(validateMcpServerUrl("http://localhost:9404/mcp"), null);
+  assert.match(validateMcpServerUrl("not a url") || "", /valid URL/);
+  assert.match(validateMcpServerUrl("javascript:alert(1)") || "", /https:\/\/ or http:\/\//);
+  assert.match(validateMcpServerUrl("ftp://example.com/") || "", /https:\/\/ or http:\/\//);
+  assert.match(validateMcpServerUrl("https://user:secret@example.com/") || "", /credentials/);
+});
+
+test("MCP_SERVER_LABEL_PATTERN only allows provider-safe labels", async () => {
+  const { MCP_SERVER_LABEL_PATTERN } = await import("../src/ts/services/mcpServers.ts");
+  assert.ok(MCP_SERVER_LABEL_PATTERN.test("my_server-2"));
+  assert.ok(!MCP_SERVER_LABEL_PATTERN.test("my server"));
+  assert.ok(!MCP_SERVER_LABEL_PATTERN.test("2fast"));
+  assert.ok(!MCP_SERVER_LABEL_PATTERN.test("mcp:evil"));
+});

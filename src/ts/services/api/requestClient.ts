@@ -39,6 +39,7 @@ import { isImageGenerationToolName } from "./staticTools.ts";
 import { toolImplementations } from "../toolImplementations.ts";
 import { handleStreamedResponse } from "../streaming.ts";
 import { executeToolCalls, type ActionableCall } from "./toolCallExecution.ts";
+import { collectMcpApprovalRequests, collectMcpReplayItems, resolveMcpApprovals } from "./mcpApprovals.ts";
 import { showImageWaitSpinnerById, hideImageWaitSpinnerById } from "../../components/ui/imageWaitSpinner.ts";
 import type {
   BuildRequestOptions,
@@ -366,12 +367,33 @@ export async function runTurn({
       })
       .filter((call): call is ActionableCall => call !== null);
 
-    if (!actionableCalls.length) {
+    const mcpApprovalRequests = collectMcpApprovalRequests(responsePayload.output || []);
+
+    if (!actionableCalls.length && !mcpApprovalRequests.length) {
       return {
         response: responsePayload,
         outputText: (aggregateText || streamedText || extractOutputText(responsePayload)),
         reasoningText: (aggregateReasoning || streamedReasoning || ""),
       };
+    }
+
+    // The next request is stateless, so the MCP work this response did (tool
+    // listings, finished calls, pending approval requests) travels with it.
+    // xAI runs its MCP calls to completion server-side and does not accept them
+    // back as input.
+    if (!usesServerManagedTools(serviceKey)) {
+      workingMessages.push(...collectMcpReplayItems(responsePayload.output || []));
+    }
+    if (mcpApprovalRequests.length) {
+      workingMessages.push(...await resolveMcpApprovals(mcpApprovalRequests));
+      if (abortController?.signal.aborted || state.shouldStopGeneration) {
+        return {
+          response: responsePayload,
+          outputText: aggregateText,
+          reasoningText: aggregateReasoning,
+          stopped: true,
+        };
+      }
     }
 
     const awaitingImage = actionableCalls.some(call => isImageGenerationToolName(call.name));

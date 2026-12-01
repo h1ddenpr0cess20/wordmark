@@ -35,9 +35,34 @@ test("treats public hosts and IPs as non-local", () => {
   assert.equal(isLocalNetworkUrl("https://example.com/mcp"), false);
   assert.equal(isLocalNetworkUrl("http://8.8.8.8"), false);
   assert.equal(isLocalNetworkUrl("https://api.openai.com"), false);
-  assert.equal(isLocalNetworkUrl("http://100.64.0.1"), false);
+  assert.equal(isLocalNetworkUrl("http://100.63.255.255"), false);
+  assert.equal(isLocalNetworkUrl("http://100.128.0.1"), false);
+  assert.equal(isLocalNetworkUrl("https://[2001:db8::1]/"), false);
   assert.equal(isLocalNetworkUrl("https://localhost.evil.com"), false);
   assert.equal(isLocalNetworkUrl("http://9.10.0.1"), false);
+});
+
+test("treats the rest of loopback, unspecified, link-local, and CGNAT ranges as local", () => {
+  assert.equal(isLocalNetworkUrl("http://127.0.0.2/"), true);
+  assert.equal(isLocalNetworkUrl("http://0.0.0.0:8080/"), true);
+  assert.equal(isLocalNetworkUrl("http://169.254.169.254/"), true);
+  assert.equal(isLocalNetworkUrl("http://100.64.0.1"), true, "CGNAT / Tailscale range is not publicly routable");
+});
+
+test("treats private IPv6 ranges and IPv4-mapped private addresses as local", () => {
+  assert.equal(isLocalNetworkUrl("http://[fd12:3456::1]/"), true);
+  assert.equal(isLocalNetworkUrl("http://[fe80::1]/"), true);
+  assert.equal(isLocalNetworkUrl("http://[::]/"), true);
+  assert.equal(isLocalNetworkUrl("http://[::ffff:192.168.1.1]/"), true);
+  assert.equal(isLocalNetworkUrl("http://[::ffff:8.8.8.8]/"), false);
+});
+
+test("treats local-only suffixes and single-label names as local", () => {
+  assert.equal(isLocalNetworkUrl("http://mcp.localhost/"), true);
+  assert.equal(isLocalNetworkUrl("http://box.home.arpa/"), true);
+  assert.equal(isLocalNetworkUrl("http://tools.internal/"), true);
+  assert.equal(isLocalNetworkUrl("http://nas:8080/mcp"), true);
+  assert.equal(isLocalNetworkUrl("http://localhost./"), true, "trailing root dot is ignored");
 });
 
 test("returns false for malformed or empty input rather than throwing", () => {
