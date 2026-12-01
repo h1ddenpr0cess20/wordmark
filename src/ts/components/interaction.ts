@@ -53,7 +53,7 @@ import {
 import { agentRunner, type TurnOutcome } from "../services/agent/agentRunner.ts";
 import { isAgentModeEnabled } from "../services/agent/agentSettings.ts";
 import { uiHooks } from "../init/uiHooks.ts";
-import { uncompactedMessages } from "../services/api/compaction.ts";
+import { historyWindowBudget, uncompactedMessages } from "../services/api/compaction.ts";
 
 const logInteraction = createScopedLogger("interaction");
 
@@ -834,7 +834,7 @@ async function executeTurn(
       loadingId,
       abortController,
       vectorStoreId,
-      historyTokenBudget: getHistoryTokenBudget(),
+      historyTokenBudget: historyWindowBudget(getHistoryTokenBudget(), state.compactedSummary),
       interjections: openInterjectionChannel(loadingId),
     });
 

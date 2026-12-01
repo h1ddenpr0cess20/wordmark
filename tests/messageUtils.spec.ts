@@ -50,6 +50,8 @@ test('windowMessagesByTokenBudget always keeps the latest message even if it alo
 test('estimateTokens and estimateMessageTokens use the ~4 chars/token heuristic', () => {
   assert.equal(estimateTokens('12345678'), 2);
   assert.equal(estimateTokens(''), 0);
+  assert.equal(estimateTokens('你好世界'), 4, 'CJK characters count about one token each');
+  assert.equal(estimateTokens('Hello 世界'), 4);
   assert.equal(estimateMessageTokens({ role: 'user', content: '12345678' }), 6);
 });
 

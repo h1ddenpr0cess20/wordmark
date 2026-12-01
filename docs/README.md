@@ -11,6 +11,7 @@ Contents
 - LM Studio (Local Models): docs/lm-studio.md
 - Ollama (Local Models): docs/ollama.md
 - llama.cpp & Custom Endpoints: docs/llama-cpp-and-custom-endpoints.md
+- Context Window & History: docs/context-window.md
 - Tool Calling: docs/tool-calling.md
 - Documents & Attachments: docs/documents.md
 - Skills: docs/skills.md

@@ -18,7 +18,7 @@ import { updateHeaderInfo } from "./settings.ts";
 import { applyVariant, ensureVariants } from "./messageVariants.ts";
 import { buildMessageMediaHtml } from "../services/messageMedia.ts";
 import { messageActionHost, setAssistantMetaText } from "./ui/messageShell.ts";
-import { uncompactedMessages } from "../services/api/compaction.ts";
+import { historyWindowBudget, uncompactedMessages } from "../services/api/compaction.ts";
 import type { Message } from "../../types/api.ts";
 
 const logRegen = createScopedLogger("regenerate");
@@ -216,7 +216,7 @@ export async function regenerateMessage(messageId: string): Promise<void> {
       loadingId: messageId,
       abortController,
       vectorStoreId: state.activeVectorStore || null,
-      historyTokenBudget: getHistoryTokenBudget(),
+      historyTokenBudget: historyWindowBudget(getHistoryTokenBudget(), state.compactedSummary),
     });
 
     const wasStopped = Boolean(result?.stopped) || state.shouldStopGeneration;
