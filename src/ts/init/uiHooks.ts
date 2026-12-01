@@ -20,6 +20,17 @@ export interface UiHooks {
    * never inherits the previous one's run.
    */
   resetAgentRun?: () => void;
+  /**
+   * Lets a resumed autonomous run carry on: drains its queued steps, or asks
+   * for the next one when none are queued. Registered by the interaction layer,
+   * which owns sending.
+   */
+  advanceAgentRun?: () => void;
+  /**
+   * Re-runs the turn for a user message whose turn failed. Returns `false`
+   * when it could not start (message gone, or a response already in flight).
+   */
+  retryAgentTurn?: (messageId: string) => boolean;
   /** Re-render the rail's recent-conversation list from the store. */
   refreshRailConversations?: () => void;
   /** Refresh the provider/endpoint line at the foot of the rail. */

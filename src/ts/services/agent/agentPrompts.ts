@@ -194,9 +194,20 @@ const VERDICTS: ContinuationVerdict[] = ["continue", "done", "blocked"];
  * Parses a continuation reply into a verdict and its detail.
  *
  * @remarks
- * Tolerant by design: models decorate single-line formats with markdown,
- * quotes, and preambles. Anything that cannot be read as a verdict becomes
- * `done`, because the safe failure for a loop that spends money is to stop.
+ * Tolerant of how models decorate a single-line format — markdown, quotes, a
+ * label such as `Decision:` in front of the verdict — but strict about what
+ * counts as a verdict, because the detail of a CONTINUE becomes the next
+ * instruction the run sends. Two readings are accepted:
+ *
+ * - `<...verdict>|<detail>`: the verdict is the last word before the first pipe.
+ * - An upper-case `CONTINUE`, `DONE`, or `BLOCKED` standing as its own word,
+ *   with the detail after it (`Status: DONE - the report is written`,
+ *   `CONTINUE: write the tests`).
+ *
+ * A verdict word in ordinary lower-case prose is not read as one: "the
+ * assistant should not continue; the work is done" mentions both and means
+ * the opposite of the first. Anything that cannot be read becomes `done`,
+ * because the safe failure for a loop that spends money is to stop.
  */
 export function parseContinuationDecision(raw: string): ContinuationDecision {
   const text = (raw || "").trim();
@@ -204,24 +215,25 @@ export function parseContinuationDecision(raw: string): ContinuationDecision {
     return { verdict: "done", detail: "The continuation check returned nothing." };
   }
 
-  const [head, ...rest] = text.split("|");
-  const headWord = head.replace(/[^a-z]/gi, "").toLowerCase();
-  const verdict = VERDICTS.find(candidate => headWord === candidate);
-  const detail = rest.join("|").trim();
-
-  if (verdict) {
-    return { verdict, detail: stripDecoration(detail) };
+  const pipe = text.indexOf("|");
+  if (pipe !== -1) {
+    const headWords = text.slice(0, pipe).match(/[a-z]+/gi) || [];
+    const headWord = (headWords[headWords.length - 1] || "").toLowerCase();
+    const verdict = VERDICTS.find(candidate => headWord === candidate);
+    if (verdict) {
+      return { verdict, detail: stripDecoration(text.slice(pipe + 1).trim()) };
+    }
   }
 
-  // No leading verdict: fall back to the first one mentioned anywhere, so a
-  // reply like "Status: DONE - the report is written" is still usable.
-  const lowered = text.toLowerCase();
-  const mentioned = VERDICTS
-    .map(candidate => ({ candidate, at: lowered.indexOf(candidate) }))
-    .filter(found => found.at !== -1)
-    .sort((a, b) => a.at - b.at)[0];
-  if (mentioned) {
-    return { verdict: mentioned.candidate, detail: stripDecoration(text) };
+  const flagged = text.match(/(?:^|[^A-Za-z])(CONTINUE|DONE|BLOCKED)(?![A-Za-z])\s*[:\-–—]?\s*([\s\S]*)$/);
+  if (flagged) {
+    const verdict = flagged[1].toLowerCase() as ContinuationVerdict;
+    const rest = stripDecoration(flagged[2].trim());
+    const detail = /[a-z0-9]/i.test(rest) ? rest : "";
+    if (verdict === "continue") {
+      return { verdict, detail };
+    }
+    return { verdict, detail: detail || stripDecoration(text) };
   }
   return { verdict: "done", detail: "The continuation check was unreadable." };
 }

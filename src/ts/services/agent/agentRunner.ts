@@ -25,6 +25,7 @@
  */
 
 import { state } from "../../init/state.ts";
+import { uiHooks } from "../../init/uiHooks.ts";
 import { createScopedLogger } from "../../utils/logger.ts";
 import { showInfo, showError } from "../../utils/notifications.ts";
 import { buildRequestBody } from "../api/requestClient.ts";
@@ -186,7 +187,7 @@ class AgentRunner {
    * consults the model. Returns once the next step (if any) is queued, so the
    * caller can drain immediately afterwards.
    */
-  async afterTurn(outcome: TurnOutcome): Promise<void> {
+  async afterTurn(outcome: TurnOutcome, messageId?: string): Promise<void> {
     const run = this.run;
     if (!run || run.status !== "running") {
       return;
@@ -194,7 +195,10 @@ class AgentRunner {
     this.syncSteps();
 
     if (outcome === "failed") {
-      this.halt("paused", "Paused after a turn failed — resume to retry.");
+      run.retryMessageId = messageId || undefined;
+      this.halt("paused", messageId
+        ? "Paused after a turn failed — resume to retry it."
+        : "Paused after a turn failed — resume to carry on.");
       return;
     }
 
@@ -249,6 +253,9 @@ class AgentRunner {
         verbosity: "low",
         maxOutputTokens: DECISION_MAX_OUTPUT_TOKENS,
         stream: false,
+        // Not the user's turn: it must not become the model the transcript
+        // attributes the next reply to.
+        trackLastUsed: false,
       });
       const response = await executeNonStreamingRequest(body, this.controller);
       const decision = parseContinuationDecision(extractOutputText(response) || "");
@@ -382,7 +389,10 @@ class AgentRunner {
     run.issuedSteps = issued;
   }
 
-  /** Requests a pause; the in-flight turn finishes, nothing new is sent. */
+  /**
+   * Requests a pause; the in-flight turn finishes, nothing new is sent, and the
+   * steps already planned stay queued for {@link resume}.
+   */
   pause(): void {
     if (!this.run || this.run.status !== "running") {
       return;
@@ -391,13 +401,20 @@ class AgentRunner {
   }
 
   /**
-   * Resumes a paused or exhausted run.
+   * Resumes a paused or exhausted run and sets it moving again.
    *
    * @remarks
    * Resuming an exhausted run grants a fresh budget rather than raising the
    * ceiling, so "continue" always means the same amount of further work no
    * matter how many times it is pressed. Any steps it had already planned are
    * still queued and resume with it.
+   *
+   * Flipping the status alone would leave the run "working" with nothing in
+   * flight: a run only advances when a turn ends, and none is about to. So a
+   * run paused by a failed turn re-runs that turn, and any other resume hands
+   * over to the interaction layer to drain the plan or ask for the next step.
+   * If a turn is still in flight (paused and resumed mid-turn), both hooks are
+   * no-ops and that turn's ending advances the run as usual.
    */
   resume(): void {
     const run = this.run;
@@ -413,8 +430,33 @@ class AgentRunner {
     }
     run.status = "running";
     run.note = undefined;
+    const retryId = run.retryMessageId;
+    run.retryMessageId = undefined;
     logAgent("Run resumed:", run.id);
     this.refreshControlBar();
+    if (retryId && uiHooks.retryAgentTurn?.(retryId)) {
+      return;
+    }
+    uiHooks.advanceAgentRun?.();
+  }
+
+  /**
+   * Picks a paused run back up when the user retries the very turn that
+   * paused it, from that message's own Retry button.
+   *
+   * @returns Whether the retry resumed the run.
+   */
+  claimRetry(messageId: string): boolean {
+    const run = this.run;
+    if (!run || run.status !== "paused" || !messageId || run.retryMessageId !== messageId) {
+      return false;
+    }
+    run.status = "running";
+    run.note = undefined;
+    run.retryMessageId = undefined;
+    logAgent("Run resumed by retrying the failed turn:", run.id);
+    this.refreshControlBar();
+    return true;
   }
 
   /** Ends the run and discards the steps it had planned. */
@@ -448,10 +490,11 @@ class AgentRunner {
     this.run.status = status;
     this.run.note = note;
     logAgent("Run", this.run.id, "→", status, "—", note);
-    // An exhausted run exists to be continued, so the plan it had queued
-    // survives the pause and resumes with it. Every other halt is an ending;
-    // steps left behind there would fire against a run the user let go.
-    if (status !== "exhausted") {
+    // A paused or exhausted run exists to be continued, so the plan it had
+    // queued survives and resumes with it — nothing drains while it waits,
+    // since the drain asks `mayDrainAgentEntries` first. Done and blocked are
+    // endings; steps left behind there would fire against a run that is over.
+    if (status === "done" || status === "blocked") {
       this.discardPlannedSteps();
     }
     this.refreshControlBar();

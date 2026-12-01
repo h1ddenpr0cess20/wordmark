@@ -85,6 +85,7 @@ mockModule("../src/ts/services/agent/agentSettings.ts", {
 };
 
 const { agentRunner } = await import("../src/ts/services/agent/agentRunner.ts");
+const { uiHooks } = await import("../src/ts/init/uiHooks.ts");
 const { queueFollowup } = await import("../src/ts/services/agent/agentTools.ts");
 const { enqueuePrompt, queuedPrompts, queuedPromptCount, clearPromptQueue } =
   await import("../src/ts/components/promptQueue.ts");
@@ -332,7 +333,7 @@ test("a finished run cannot be resumed back into working", async () => {
   assert.equal(agentRunner.snapshot()?.status, "done");
 });
 
-test("pausing halts the run and drops the steps it had planned", () => {
+test("pausing halts the run but keeps the steps it had planned for resume", () => {
   reset();
   agentRunner.start("goal");
   agentRunner.noteTurnStarted();
@@ -341,7 +342,85 @@ test("pausing halts the run and drops the steps it had planned", () => {
   agentRunner.pause();
 
   assert.equal(agentRunner.snapshot()?.status, "paused");
-  assert.equal(queuedPromptCount("agent"), 0);
+  assert.equal(queuedPromptCount("agent"), 1, "the plan survives the pause");
+  assert.equal(agentRunner.mayDrainAgentEntries(), false, "but nothing sends while paused");
+});
+
+test("resuming hands over to the interaction layer so the run actually moves", () => {
+  reset();
+  let advanced = 0;
+  uiHooks.advanceAgentRun = () => { advanced += 1; };
+  agentRunner.start("goal");
+  agentRunner.noteTurnStarted();
+  agentRunner.queueStep("write the summary");
+  agentRunner.pause();
+
+  agentRunner.resume();
+
+  assert.equal(advanced, 1, "resume must restart work, not just flip the status");
+  assert.ok(agentRunner.mayDrainAgentEntries());
+  delete uiHooks.advanceAgentRun;
+});
+
+test("continuing an exhausted run also restarts work", async () => {
+  reset();
+  let advanced = 0;
+  uiHooks.advanceAgentRun = () => { advanced += 1; };
+  maxTurns = 2;
+  agentRunner.start("goal");
+  agentRunner.noteTurnStarted();
+  agentRunner.noteTurnStarted();
+  await agentRunner.afterTurn("ok");
+
+  agentRunner.resume();
+
+  assert.equal(advanced, 1);
+  delete uiHooks.advanceAgentRun;
+});
+
+test("resuming after a failed turn retries that turn", async () => {
+  reset();
+  const retried: string[] = [];
+  let advanced = 0;
+  uiHooks.retryAgentTurn = (id: string) => { retried.push(id); return true; };
+  uiHooks.advanceAgentRun = () => { advanced += 1; };
+  agentRunner.start("goal");
+  agentRunner.noteTurnStarted();
+  await agentRunner.afterTurn("failed", "msg-7");
+
+  agentRunner.resume();
+
+  assert.deepEqual(retried, ["msg-7"]);
+  assert.equal(advanced, 0, "a started retry is the run's next turn");
+  delete uiHooks.retryAgentTurn;
+  delete uiHooks.advanceAgentRun;
+});
+
+test("a retry that cannot start falls back to advancing the run", async () => {
+  reset();
+  let advanced = 0;
+  uiHooks.retryAgentTurn = () => false;
+  uiHooks.advanceAgentRun = () => { advanced += 1; };
+  agentRunner.start("goal");
+  agentRunner.noteTurnStarted();
+  await agentRunner.afterTurn("failed", "msg-gone");
+
+  agentRunner.resume();
+
+  assert.equal(advanced, 1);
+  delete uiHooks.retryAgentTurn;
+  delete uiHooks.advanceAgentRun;
+});
+
+test("retrying the failed message from its own button resumes the run", async () => {
+  reset();
+  agentRunner.start("goal");
+  agentRunner.noteTurnStarted();
+  await agentRunner.afterTurn("failed", "msg-7");
+
+  assert.equal(agentRunner.claimRetry("msg-other"), false, "only the turn that paused the run");
+  assert.equal(agentRunner.claimRetry("msg-7"), true);
+  assert.equal(agentRunner.snapshot()?.status, "running");
 });
 
 test("stopping a run discards its steps but keeps what the user typed", () => {
@@ -464,7 +543,7 @@ test("re-queueing the goal itself is refused", () => {
   assert.equal(queuedPromptCount("agent"), 0);
 });
 
-test("steps discarded when a run halts are not remembered as sent", () => {
+test("steps kept across a pause stay planned rather than being filed as sent", () => {
   reset();
   agentRunner.start("goal");
   agentRunner.noteTurnStarted();
@@ -474,7 +553,8 @@ test("steps discarded when a run halts are not remembered as sent", () => {
   agentRunner.resume();
 
   assert.deepEqual(agentRunner.snapshot()?.issuedSteps, []);
-  assert.equal(agentRunner.queueStep("write the summary"), "queued");
+  assert.deepEqual(agentRunner.snapshot()?.plannedSteps, ["write the summary"]);
+  assert.equal(agentRunner.queueStep("write the summary"), "duplicate", "still queued, so not scheduled twice");
 });
 
 test("queue_followup skips the steps it already scheduled and says which", () => {

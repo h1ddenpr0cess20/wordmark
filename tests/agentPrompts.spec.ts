@@ -82,6 +82,27 @@ test("a verdict buried in prose is still recognized", () => {
   assert.equal(parseContinuationDecision("Status: DONE - everything is written").verdict, "done");
 });
 
+test("a labeled verdict before the pipe keeps only the instruction as the detail", () => {
+  assert.deepEqual(
+    parseContinuationDecision("Decision: CONTINUE | Run the benchmarks"),
+    { verdict: "continue", detail: "Run the benchmarks" },
+  );
+  assert.deepEqual(
+    parseContinuationDecision("CONTINUE: write the tests"),
+    { verdict: "continue", detail: "write the tests" },
+  );
+});
+
+test("lower-case prose that mentions a verdict word never continues the run", () => {
+  // Both mention "continue" first; read naively, the whole sentence would be
+  // queued as the assistant's next instruction.
+  assert.equal(parseContinuationDecision("The assistant should not continue; the work is done.").verdict, "done");
+  assert.equal(parseContinuationDecision("I think we can continue: add error handling").verdict, "done");
+  const trailing = parseContinuationDecision("There is nothing left to continue with. DONE.");
+  assert.equal(trailing.verdict, "done");
+  assert.notEqual(trailing.detail, ".");
+});
+
 test("an unreadable or empty decision stops the run rather than continuing it", () => {
   assert.equal(parseContinuationDecision("").verdict, "done");
   assert.equal(parseContinuationDecision("¯\\_(ツ)_/¯").verdict, "done");
