@@ -41,7 +41,7 @@ test("still allows YouTube embeds and https images", () => {
   const html = sanitizeWithMedia(
     "<iframe src=\"https://www.youtube.com/embed/abc\"></iframe><iframe src=\"https://evil.example/\"></iframe><img src=\"https://example.com/a.png\">",
   );
-  assert.match(html, /youtube\.com\/embed\/abc/);
+  assert.ok(html.includes("src=\"https://www.youtube.com/embed/abc\""), html);
   assert.ok(!html.includes("evil.example"));
   assert.match(html, /<img[^>]*expandable-image/);
 });
