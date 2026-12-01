@@ -2,11 +2,16 @@
 
 All notable changes to Wordmark are documented here. Earlier versions didn't follow proper semver — this changelog reflects what actually shipped, not what the version numbers said at the time.
 
-## [Unreleased]
+## [4.5.0] - 2026-12-01
+
+llama.cpp and any other OpenAI Responses-compatible server can now be used as providers. MCP tools work again with the default approval setting, which used to end every turn that reached for one. Autonomous runs resume when told to, and compaction keeps the turn you are replying to. The release also hardens the desktop app and rendered replies, and clears all npm audit advisories.
 
 ### Added
 - **llama.cpp provider** — `llama-server` is now a provider of its own (Settings → API Keys → llama.cpp, default `http://localhost:8080`), with an optional `--api-key`, models listed from `/v1/models`, and embedding models split out for document retrieval. Requests go to its `/v1/responses` route with the instruction message as `system` (the server renders requests through the model's chat template, which reliably knows `system` but not `developer`) and without `store`/`previous_response_id`, since the server keeps no state. It is probed at launch alongside LM Studio and Ollama.
 - **Custom OpenAI-compatible endpoint** — any server that implements the Responses API (vLLM, SGLang, LiteLLM, a hosted gateway) can be used by entering its full base URL; the API prefix is kept as typed rather than forced to `/v1`. An optional API key is sent as a bearer token, and an optional model name covers servers that do not list their models. It is treated like the self-hosted providers (in-browser document retrieval, no cloud-only request fields, stateless requests) and is probed at launch once a URL is set. Server URLs for both new providers are treated as credentials by export and import, like the LM Studio and Ollama ones. See [llama.cpp & custom endpoints](docs/llama-cpp-and-custom-endpoints.md).
+
+### Changed
+- **Dependencies updated** — in-range updates across the tree, `cross-spawn` past its Windows command-injection advisory, and an `overrides` entry forcing electron-builder's `minimatch` 7.x–11.0.7 copies (no patched 9.x/10.x line exists) onto 11.x. `npm audit` reports no vulnerabilities, and desktop packaging was verified with the override.
 
 ### Fixed
 - **The conversation was sent twice after an image reply** — when the previous reply generated images, the next request chained onto it with `previous_response_id`, which makes the provider replay everything that response saw, and then sent the whole history again on top, roughly doubling the context (and the bill) for that turn. A chained request now carries only the messages after the chained reply. Chaining is also limited to the provider that produced the reply — an OpenAI response id was being sent to xAI after switching providers — and a stored response that has expired no longer fails the turn: it is retried once with the full history.
