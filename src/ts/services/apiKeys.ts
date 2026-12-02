@@ -17,6 +17,7 @@ import { icon } from "../utils/icons.ts";
 import { updateFeatureStatus, updateModelSelector } from "../components/settings.ts";
 import { refreshToolSettingsUI } from "../components/tools.ts";
 import { config } from "../../config/config.ts";
+import { isSelectableModelId } from "./api/clientConfig.ts";
 import { state } from "../init/state.ts";
 import {
   API_KEYS_STORAGE_PREFIX,
@@ -193,7 +194,7 @@ function initApiKeys(retryCount: number = 0) {
       form.save?.addEventListener("click", (event: Event) => {
         event.preventDefault();
         event.stopPropagation();
-        saveLocalServerSettings(form);
+        void saveLocalServerSettings(form);
       });
     }
 
@@ -267,7 +268,7 @@ export function normalizeServerUrlInput(serviceKey: string, raw: string): string
  * The key is saved before the model fetch so the refreshed request carries it,
  * which is also how a wrong key surfaces immediately as a failed fetch.
  */
-function saveLocalServerSettings(form: ServerSettingsForm) {
+async function saveLocalServerSettings(form: ServerSettingsForm) {
   const { serviceKey, label } = form;
   const statusClass = `${form.idPrefix}-status`;
   const anchorSelector = `.${form.idPrefix}-action-buttons`;
@@ -293,27 +294,42 @@ function saveLocalServerSettings(form: ServerSettingsForm) {
       }
     }
 
-    const service = config && config.services && config.services[serviceKey];
-    if (service) {
-      service.baseUrl = serviceBaseUrlFromStored(serviceKey, serverUrl);
-
-      if (typeof service.fetchAndUpdateModels === "function") {
-        service.fetchAndUpdateModels().catch(error => {
-          console.error(`Error fetching ${label} models after URL update:`, error);
-        });
-      }
-    }
-
+    logApiKeys(`${label} settings saved to localStorage:`, serverUrl, hasKey ? "(with API key)" : "(no API key)");
     refreshApiDependentUi();
 
-    showInlineStatus(
-      statusClass,
-      anchorSelector,
-      hasKey ? `${label} URL and API key saved successfully!` : `${label} settings saved successfully!`,
-      "success",
-    );
+    const service = config && config.services && config.services[serviceKey];
+    if (!service || typeof service.fetchAndUpdateModels !== "function") {
+      showInlineStatus(statusClass, anchorSelector, `${label} settings saved.`, "success");
+      return;
+    }
+    service.baseUrl = serviceBaseUrlFromStored(serviceKey, serverUrl);
 
-    logApiKeys(`${label} settings saved to localStorage:`, serverUrl, hasKey ? "(with API key)" : "(no API key)");
+    // "Saved" alone said nothing about whether the server can actually be
+    // used, and a failed connection then surfaced nowhere. The status reports
+    // what connecting found, with the reason when it did not work.
+    showInlineStatus(statusClass, anchorSelector, `Saved. Connecting to ${label}…`, "success");
+    try {
+      await service.fetchAndUpdateModels();
+    } catch (error) {
+      console.error(`Error fetching ${label} models after URL update:`, error);
+    }
+    refreshApiDependentUi();
+    const usable = (service.models || []).filter(isSelectableModelId);
+    if (usable.length > 0) {
+      const active = config.defaultService === serviceKey;
+      showInlineStatus(
+        statusClass,
+        anchorSelector,
+        `Connected to ${label}: ${usable.length} model${usable.length === 1 ? "" : "s"} available.${active ? "" : " Select it under Settings → Model."}`,
+        "success",
+      );
+    } else {
+      const reason = service.lastFetchError
+        || (service.models?.[0] && !String(service.models[0]).startsWith("Error") ? String(service.models[0]) : "")
+        || `Could not load models from ${label}. Check that the server is running at that address.`;
+      // Kept up long enough to read: it is a diagnosis, not a confirmation.
+      showInlineStatus(statusClass, anchorSelector, `Saved, but ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`, "error", 30000);
+    }
   } catch (error) {
     console.error(`Error saving ${label} settings:`, error);
     showInlineStatus(statusClass, anchorSelector, `Error saving ${label} settings`, "error");

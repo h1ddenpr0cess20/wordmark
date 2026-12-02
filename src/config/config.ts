@@ -175,6 +175,72 @@ export function parseModelIds(data: unknown): string[] | null {
 }
 
 /**
+ * Pulls a readable message out of an error response body: the OpenAI-style
+ * `{ error: { message } }`, a bare `{ error: "..." }`, or a short text body.
+ */
+async function errorBodyMessage(response: Response): Promise<string> {
+    try {
+        const text = (await response.text()).trim();
+        try {
+            const data = JSON.parse(text);
+            const message = data?.error?.message ?? data?.error ?? data?.message;
+            if (typeof message === "string" && message.trim()) {
+                return message.trim();
+            }
+        } catch {
+            /* not JSON */
+        }
+        return text.startsWith("<") ? "" : text.slice(0, 200);
+    } catch {
+        return "";
+    }
+}
+
+/**
+ * Explains a failed model fetch so the user can fix it, rather than a bare
+ * "could not connect".
+ *
+ * @remarks
+ * A browser reports CORS refusals, blocked local-network access, mixed
+ * content, and a server that is simply not running as the same opaque
+ * `TypeError`, so that case lists what to check. HTTP errors carry the
+ * server's own message, which for llama-server names the exact problem
+ * (`--cors-origins`, a router child, a wrong key).
+ */
+function describeFetchFailure(
+    label: string,
+    endpoint: string,
+    failure: { status?: number; message?: string; error?: unknown },
+): string {
+    const { status, message } = failure;
+    if (status === undefined) {
+        const pageIsSecure = typeof location !== "undefined" && location.protocol === "https:";
+        const targetIsHttp = endpoint.startsWith("http://");
+        const hints = [
+            "the server is running and the address and port are right",
+            "the server allows cross-origin requests (llama-server does by default unless --cors-origins, --tools, or MCP options restrict it)",
+        ];
+        if (pageIsSecure && targetIsHttp) {
+            hints.push("your browser lets this https page reach a local http address (Chrome asks for local network access permission; Safari blocks it — use the desktop app or a local copy)");
+        }
+        return `Could not reach ${label} at ${endpoint}. Check that ${hints.join("; ")}.`;
+    }
+    if (status === 401) {
+        return `${label} rejected the API key (401)${message ? `: ${message}` : ""}. Check the key in Settings → API Keys.`;
+    }
+    if (status === 403 && /router/i.test(message || "")) {
+        return `${label} refused the request: ${message}. This address is a model instance started by llama-server's router; use the router's own port (its first "listening on" line).`;
+    }
+    if (status === 403 && /cors|cross-origin/i.test(message || "")) {
+        return `${label} refused this page's origin: ${message}. Start the server with --cors-origins including this page's origin${typeof location !== "undefined" ? ` (${location.origin})` : ""}, or "*".`;
+    }
+    if (status === 404) {
+        return `${label} has no models list at ${endpoint} (404). Check the base URL${label === "llama.cpp" ? " — enter the server address without /v1" : " and its API prefix"}.`;
+    }
+    return `${label} returned ${status}${message ? `: ${message}` : ""}.`;
+}
+
+/**
  * Reads the model id typed for the custom endpoint, or `""`.
  */
 function storedCustomModel(): string {
@@ -231,22 +297,38 @@ function compatibleService(options: {
             const endpoint = `${apiRoot}/models`;
             console.info(`Fetching ${label} models from: ${endpoint}`);
             let listed: string[] | null = null;
+            let failure: string | undefined;
             try {
                 const response = await fetch(endpoint, { headers: providerAuthHeaders(this, serviceKey) });
                 if (!response.ok) {
-                    console.error(`Error fetching ${label} models: ${response.status} ${response.statusText}`);
+                    const message = await errorBodyMessage(response);
+                    failure = describeFetchFailure(label, endpoint, { status: response.status, message });
                 } else {
-                    const data = await response.json();
-                    listed = parseModelIds(data);
-                    if (!listed) {
-                        console.error(`Unexpected ${label} /models response format:`, data);
+                    const text = await response.text();
+                    let data: unknown = null;
+                    try {
+                        data = JSON.parse(text);
+                    } catch {
+                        failure = `${endpoint} answered, but not with a models list${text.trim().startsWith("<") ? " (it returned a web page)" : ""}. Check that the port belongs to ${label}.`;
+                    }
+                    if (!failure) {
+                        listed = parseModelIds(data);
+                        if (!listed) {
+                            failure = `${endpoint} answered with an unrecognized models list.`;
+                            console.error(`Unexpected ${label} /models response format:`, data);
+                        }
                     }
                 }
             } catch (error) {
-                console.error(`Failed to fetch or parse ${label} models:`, error);
+                failure = describeFetchFailure(label, endpoint, { error });
+                console.error(`Failed to fetch ${label} models:`, error);
             } finally {
                 this.modelsFetching = false;
             }
+            if (failure) {
+                console.error(failure);
+            }
+            this.lastFetchError = failure;
 
             const isEmbeddingModel = (id: string) => /embed/i.test(id);
             const all = [...new Set(listed || [])];

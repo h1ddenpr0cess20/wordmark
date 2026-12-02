@@ -16,16 +16,19 @@ const { config, parseModelIds } = await import("../src/config/config.ts");
 
 interface Call { url: string; headers: Record<string, string> }
 
-function mockFetch(response: { ok?: boolean; data?: unknown; throws?: boolean }): Call[] {
+function mockFetch(response: { ok?: boolean; status?: number; data?: unknown; body?: string; throws?: boolean }): Call[] {
   const calls: Call[] = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), headers: { ...(init?.headers as Record<string, string> | undefined) } });
     if (response.throws) throw new TypeError("Failed to fetch");
+    const status = response.status ?? (response.ok === false ? 401 : 200);
+    const text = response.body ?? JSON.stringify(response.data);
     return {
-      ok: response.ok !== false,
-      status: response.ok === false ? 401 : 200,
-      statusText: response.ok === false ? "Unauthorized" : "OK",
-      json: async () => response.data,
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: "",
+      json: async () => JSON.parse(text),
+      text: async () => text,
     };
   }) as unknown as typeof fetch;
   return calls;
@@ -111,4 +114,26 @@ test("normalizeServerUrlInput keeps custom prefixes, strips /v1 for local server
   assert.equal(normalizeServerUrlInput("custom", "https://example.com/openai/v1/"), "https://example.com/openai/v1");
   assert.equal(normalizeServerUrlInput("custom", "ftp://example.com"), null);
   assert.equal(normalizeServerUrlInput("custom", "javascript:alert(1)"), null);
+});
+
+test("a failed llama.cpp fetch explains why, in the server's own words where it has them", async () => {
+  config.services.llamacpp.baseUrl = "http://127.0.0.1:9931/v1";
+  const cases: Array<[Parameters<typeof mockFetch>[0], RegExp]> = [
+    [{ throws: true }, /Could not reach llama\.cpp at http:\/\/127\.0\.0\.1:9931\/v1\/models.*running.*cross-origin/],
+    [{ status: 403, data: { error: { message: "Cross-origin request not allowed (see --cors-origins)" } } }, /--cors-origins/],
+    [{ status: 403, data: { error: { message: "Browser requests must go through the router" } } }, /router's own port/],
+    [{ status: 401, data: { error: { message: "Invalid API Key" } } }, /rejected the API key \(401\): Invalid API Key/],
+    [{ status: 404, body: "File Not Found" }, /no models list.*without \/v1/],
+    [{ status: 200, body: "<!doctype html><html></html>" }, /returned a web page/],
+  ];
+  for (const [response, expected] of cases) {
+    mockFetch(response);
+    await config.services.llamacpp.fetchAndUpdateModels();
+    assert.match(config.services.llamacpp.lastFetchError || "", expected, JSON.stringify(response));
+    assert.match(config.services.llamacpp.models[0], /^Error:/);
+  }
+
+  mockFetch({ data: { data: [{ id: "m" }] } });
+  await config.services.llamacpp.fetchAndUpdateModels();
+  assert.equal(config.services.llamacpp.lastFetchError, undefined, "cleared once it works");
 });

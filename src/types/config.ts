@@ -28,6 +28,11 @@ export interface ServiceConfig {
   enabled?: boolean;
   /** Present only on providers that filter their model list (openai, xai, openrouter). */
   _isChatModel?(modelId: string): boolean;
+  /**
+   * Why the last model fetch failed, in words a user can act on; cleared on
+   * success. Set by the self-hosted/compatible providers.
+   */
+  lastFetchError?: string;
   /** Refreshes `models` from the provider and notifies the UI. */
   fetchAndUpdateModels(): Promise<void>;
 }
