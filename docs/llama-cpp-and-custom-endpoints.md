@@ -21,6 +21,7 @@ Both are treated like the other self-hosted providers. The API key is optional, 
 
 Notes:
 
+- Earlier assistant replies are sent with `type: "message"`. llama-server's converter rejects unlabeled ones ("Cannot determine type of 'item'"). The label is valid in the Responses API, so the custom endpoint gets it too.
 - The instruction message is sent with the `system` role. `llama-server` translates Responses requests into chat completions rendered by the model's template, and templates reliably know `system` but not `developer`.
 - If Wordmark runs on the same machine from `npm run preview` or Docker (both on port 8080 by default), start `llama-server` on another port.
 - For document retrieval, run a second `llama-server` with an embedding model and `--embeddings`. Any listed model whose id contains `embed` is used for retrieval rather than chat.

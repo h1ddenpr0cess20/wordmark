@@ -79,6 +79,23 @@ export function supportsResponseStorage(serviceKey: string | null | undefined): 
 }
 
 /**
+ * Whether assistant turns in the request input must be labeled
+ * `type: "message"`.
+ *
+ * @remarks
+ * The Responses API lets an input message omit `type`, and OpenAI, xAI, and
+ * the other providers accept `{ role: "assistant", content }` as sent.
+ * llama.cpp's server classifies each input item by shape and recognizes an
+ * assistant turn only with `type: "message"` — without it every request that
+ * carries a previous reply fails with "Cannot determine type of 'item'". The
+ * label is valid everywhere, so a custom endpoint (often built on the same
+ * converters) gets it too.
+ */
+export function requiresTypedAssistantMessages(serviceKey: string | null | undefined): boolean {
+  return serviceKey === "llamacpp" || serviceKey === "custom";
+}
+
+/**
  * Whether the provider runs certain tools (web_search / x_search /
  * code_interpreter) server-side rather than via client tool-call round-trips.
  * Currently xAI (Grok).

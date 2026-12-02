@@ -22,6 +22,7 @@ import { windowMessagesByTokenBudget } from "./tokenBudget.ts";
 import {
   serviceSupportsReasoning,
   supportsResponseIncludeFields,
+  requiresTypedAssistantMessages,
   supportsResponseStorage,
   usesServerManagedTools,
   instructionMessageRole,
@@ -110,7 +111,11 @@ export function buildRequestBody({
       format: { type: "text" },
       verbosity: verbosity || DEFAULT_VERBOSITY,
     },
-    input: serializeMessagesForRequest(inputMessages),
+    input: requiresTypedAssistantMessages(serviceKey)
+      ? serializeMessagesForRequest(inputMessages).map(item => (
+        item.role === "assistant" && !item.type ? { ...item, type: "message" } : item
+      ))
+      : serializeMessagesForRequest(inputMessages),
     store: supportsResponseStorage(serviceKey),
   };
   if (supportsResponseIncludeFields(serviceKey)) {
