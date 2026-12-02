@@ -17,7 +17,7 @@ Both are treated like the other self-hosted providers. The API key is optional, 
 
    `--jinja` uses the model's own chat template, which tool calling needs. Add `--api-key <key>` to require a key, and `--host 0.0.0.0` to reach it from other devices.
 2. In Wordmark, open **Settings → API Keys → llama.cpp**, enter the base URL (default `http://localhost:8080`, without `/v1`), plus the key if you set one, and click **Save llama.cpp Settings**.
-3. Select **llama.cpp (Local)** in **Settings → Model**. The model list comes from `<base>/v1/models`. `llama-server` serves one model, listed under its file name or `--alias`.
+3. Select **llama.cpp (Local)** in **Settings → Model**. The model list comes from `<base>/v1/models`. Without `--alias`, `llama-server` reports the model under its file path; Wordmark shows just the file name. Pass `--alias` to choose the name yourself.
 
 Notes:
 

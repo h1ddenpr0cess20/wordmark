@@ -13,7 +13,7 @@
  */
 
 import { elements, state } from "../../init/state.ts";
-import { isSelectableModelId } from "../../services/api/clientConfig.ts";
+import { isSelectableModelId, modelDisplayName } from "../../services/api/clientConfig.ts";
 import { renderWordmarkLogo } from "../logo.ts";
 
 /** The parts of a message shell callers need to populate or decorate. */
@@ -40,7 +40,8 @@ export function assistantMetaText(model?: string | null): string {
   if (!candidate) {
     return "";
   }
-  return candidate.split("/").pop() || candidate;
+  const display = modelDisplayName(candidate);
+  return display === candidate ? (candidate.split("/").pop() || candidate) : display;
 }
 
 /**

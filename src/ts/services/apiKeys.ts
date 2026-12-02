@@ -17,7 +17,7 @@ import { icon } from "../utils/icons.ts";
 import { updateFeatureStatus, updateModelSelector } from "../components/settings.ts";
 import { refreshToolSettingsUI } from "../components/tools.ts";
 import { config } from "../../config/config.ts";
-import { isSelectableModelId } from "./api/clientConfig.ts";
+import { isSelectableModelId, modelDisplayName } from "./api/clientConfig.ts";
 import { state } from "../init/state.ts";
 import {
   API_KEYS_STORAGE_PREFIX,
@@ -421,7 +421,7 @@ function refreshEmbeddingModelUI() {
   for (const model of options) {
     const option = document.createElement("option");
     option.value = model;
-    option.textContent = model;
+    option.textContent = modelDisplayName(model);
     select.appendChild(option);
   }
   select.value = local ? stored : "";

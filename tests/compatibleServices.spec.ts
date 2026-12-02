@@ -137,3 +137,15 @@ test("a failed llama.cpp fetch explains why, in the server's own words where it 
   await config.services.llamacpp.fetchAndUpdateModels();
   assert.equal(config.services.llamacpp.lastFetchError, undefined, "cleared once it works");
 });
+
+test("modelDisplayName shows a llama-server model path as its file name", async () => {
+  const { modelDisplayName } = await import("../src/ts/services/api/clientConfig.ts");
+  assert.equal(modelDisplayName("/home/me/models/Qwen3-8B-Q4_K_M.gguf"), "Qwen3-8B-Q4_K_M");
+  assert.equal(modelDisplayName("C:\\models\\gemma-4-12b.gguf"), "gemma-4-12b");
+  assert.equal(modelDisplayName("~/llm/phi.gguf"), "phi");
+  assert.equal(modelDisplayName("./phi-4.Q8_0.gguf"), "phi-4.Q8_0");
+  assert.equal(modelDisplayName("qwen3-8b.gguf"), "qwen3-8b");
+  assert.equal(modelDisplayName("qwen/qwen3.8-27b"), "qwen/qwen3.8-27b", "org/model ids are names, not paths");
+  assert.equal(modelDisplayName("gpt-5.6-sol"), "gpt-5.6-sol");
+  assert.equal(modelDisplayName("gemma4:latest"), "gemma4:latest");
+});

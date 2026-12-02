@@ -68,6 +68,27 @@ export function isSelectableModelId(value: unknown): value is string {
 }
 
 /**
+ * The name to show for a model id.
+ *
+ * @remarks
+ * llama-server reports a model started without `--alias` under its file path
+ * (`/home/me/models/Qwen3-8B-Q4_K_M.gguf`, or a Windows `C:\\...` path), which
+ * is unreadable in a dropdown or a message footer. A path-like id is shown as
+ * its file name without the `.gguf` extension. Everything else is returned
+ * unchanged — `qwen/qwen3-8b` style ids are names, not paths. The id itself is
+ * still what requests send.
+ */
+export function modelDisplayName(modelId: string): string {
+  const id = (modelId || "").trim();
+  const pathLike = /^(?:[a-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])/i.test(id) || id.includes("\\") || /\.gguf$/i.test(id);
+  if (!pathLike) {
+    return id;
+  }
+  const base = id.split(/[\\/]/).filter(Boolean).pop() || id;
+  return base.replace(/\.gguf$/i, "") || base;
+}
+
+/**
  * Returns the currently selected model, falling back to the configured
  * default model and finally {@link DEFAULT_MODEL}.
  */

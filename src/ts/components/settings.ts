@@ -12,7 +12,7 @@ import { getMemoryConfig, setMemoryEnabled } from "../utils/storage/memoryStorag
 import { locationState, requestLocation, disableLocation } from "../services/location.ts";
 import { ttsConfig } from "../services/tts.ts";
 import { updateReasoningAvailability } from "../init/modelSettings.ts";
-import { isSelectableModelId } from "../services/api/clientConfig.ts";
+import { isSelectableModelId, modelDisplayName } from "../services/api/clientConfig.ts";
 import { openSettingsAndSwitch } from "../init/eventListeners/settingsPanel.ts";
 import { isAgentModeEnabled } from "../services/agent/agentSettings.ts";
 import { setAgentMode } from "./agentControls.ts";
@@ -89,7 +89,7 @@ export function updateHeaderInfo() {
 
   try {
     if (isSelectableModelId(model)) {
-      headerTitle.textContent = `${model}`;
+      headerTitle.textContent = modelDisplayName(model);
       elements.modelSelector.setAttribute("data-last-selected", model);
     } else {
       headerTitle.textContent = "AI Assistant";
@@ -429,7 +429,10 @@ export function updateModelSelector() {
     models.forEach((model) => {
       const option = document.createElement("option");
       option.value = model;
-      option.textContent = model;
+      option.textContent = modelDisplayName(model);
+      if (option.textContent !== model) {
+        option.title = model;
+      }
       modelSelector.appendChild(option);
     });
 
