@@ -105,6 +105,22 @@ export function usesServerManagedTools(serviceKey: string | null | undefined): b
 }
 
 /**
+ * Whether the app, not the provider, connects to MCP servers.
+ *
+ * @remarks
+ * OpenAI and xAI run a `type: "mcp"` tool themselves: they open the connection,
+ * list the server's tools, and call them. llama.cpp cannot. Its Responses
+ * converter turns every request into chat-completion messages and keeps only
+ * `type: "function"` tools, so an `mcp` entry is dropped with a log line and the
+ * model never learns the server exists. For these providers the app lists the
+ * server's tools itself, offers them as ordinary function tools, and runs the
+ * calls the model makes (see `api/tools/mcpBridge.ts`).
+ */
+export function runsMcpInBrowser(serviceKey: string | null | undefined): boolean {
+  return serviceKey === "llamacpp";
+}
+
+/**
  * Role for the leading instruction message prepended to a request. xAI (Grok)
  * expects `system`. llama.cpp translates Responses requests into chat
  * completions rendered by the model's own chat template, and templates

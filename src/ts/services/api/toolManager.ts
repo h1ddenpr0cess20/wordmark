@@ -14,7 +14,7 @@ import { getActiveServiceKey, getActiveModel } from "./clientConfig.ts";
 import { weatherToolHandler } from "../weather.ts";
 import { memoryToolDefinition, forgetToolDefinition } from "../memory.ts";
 import { getApiKey } from "../apiKeyStorage.ts";
-import { isLocalService, usesServerManagedTools } from "../providers.ts";
+import { isLocalService, runsMcpInBrowser, usesServerManagedTools } from "../providers.ts";
 import { MCP_ASSUME_ONLINE, config } from "../../../config/config.ts";
 import { logVerbose } from "../../utils/logger.ts";
 import { activateSkillToolDefinition, readSkillResourceToolDefinition, hasEnabledSkillResources } from "../skills/skills.ts";
@@ -29,6 +29,7 @@ import {
   registerMcpServer,
   unregisterMcpServer,
 } from "./tools/mcp.ts";
+import { getBridgedMcpHandler, getBridgedMcpToolDefinitions, refreshBridgedMcpTools } from "./tools/mcpBridge.ts";
 import type { ToolCatalogEntry, ToolDefinition, ToolEntry } from "../../../types/tools.ts";
 
 const SERVER_MANAGED_TOOL_TYPES = new Set([
@@ -321,6 +322,13 @@ export function getEnabledToolDefinitions(serviceKey: string = getActiveServiceK
       return;
     }
 
+    if (tool.type === "mcp" && runsMcpInBrowser(serviceKey)) {
+      // The provider would drop an `mcp` tool, so offer what the server lists
+      // as plain functions that this app runs (see tools/mcpBridge.ts).
+      defs.push(...getBridgedMcpToolDefinitions(tool.key));
+      return;
+    }
+
     defs.push(cloneDefinition(tool.definition));
   });
 
@@ -329,6 +337,33 @@ export function getEnabledToolDefinitions(serviceKey: string = getActiveServiceK
     appendSkillTools(defs, serviceKey, modelName);
   }
   return defs;
+}
+
+/**
+ * Lists the tools of MCP servers that this app, rather than the provider,
+ * connects to, so the next {@link getEnabledToolDefinitions} can include them.
+ * Does nothing for providers that run MCP themselves, or while tool calling is
+ * off. Never throws: a server that cannot be reached is reported to the user
+ * and simply contributes no tools.
+ *
+ * @param serviceKey - Target service; defaults to the active service.
+ * @param allowedToolKeys - When provided, only these catalog keys are listed.
+ */
+export async function prepareMcpTools(serviceKey: string = getActiveServiceKey(), allowedToolKeys?: string[]): Promise<void> {
+  if (!runsMcpInBrowser(serviceKey)) {
+    return;
+  }
+  if (config && config.enableFunctionCalling === false) {
+    return;
+  }
+  if (!isConfiguredServiceEnabled(serviceKey)) {
+    return;
+  }
+  try {
+    await refreshBridgedMcpTools(allowedToolKeys);
+  } catch (error) {
+    console.warn("Unable to list MCP tools:", error);
+  }
 }
 
 /**
@@ -402,6 +437,7 @@ function appendMemoryTools(defs: ToolDefinition[], serviceKey: string = getActiv
 }
 
 export {
+  getBridgedMcpHandler,
   TOOL_DEFINITIONS,
   TOOL_HANDLERS,
   isToolEnabled,

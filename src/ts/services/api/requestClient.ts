@@ -29,8 +29,10 @@ import {
 } from "../providers.ts";
 import { extractOutputText, extractReasoningText } from "./responseNormalization.ts";
 import {
+  getBridgedMcpHandler,
   getEnabledToolDefinitions,
   isClientSideToolType,
+  prepareMcpTools,
   refreshMcpAvailability,
   supportsClientSideTools,
   TOOL_HANDLERS,
@@ -251,6 +253,7 @@ export async function runTurn({
   const workingMessages = buildOpeningMessages(Boolean(previousResponseId));
   let openingLength = workingMessages.length;
   await refreshMcpAvailability(true);
+  await prepareMcpTools(serviceKey, allowedTools);
   let enabledTools = getEnabledToolDefinitions(serviceKey, resolvedModel, allowedTools);
   const clientSideToolsSupported = supportsClientSideTools(serviceKey, resolvedModel);
 
@@ -415,7 +418,7 @@ export async function runTurn({
     const rawCalls = collectFunctionCalls(responsePayload.output || []);
     const actionableCalls: ActionableCall[] = rawCalls
       .map((call: CollectedFunctionCall): ActionableCall | null => {
-        const handler = TOOL_HANDLERS[call.name] || toolImplementations[call.name];
+        const handler = TOOL_HANDLERS[call.name] || toolImplementations[call.name] || getBridgedMcpHandler(call.name);
         if (!handler) {
           logVerbose(`Skipping server-managed tool call '${call.name || "<unknown>"}'`);
           return null;

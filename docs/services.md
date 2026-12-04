@@ -105,6 +105,7 @@ Tools are managed under `src/ts/services/api/` — `toolManager.ts` (filtering +
 - OpenAI disables the image generation tool whenever a Codex model is active.
 - xAI supports MCP tools (non-local endpoints) and automatically adds provider search tools (`web_search`, `x_search`)
 - Local services (LM Studio, Ollama) can access local MCP servers
+- llama.cpp cannot run MCP itself, so Wordmark connects to the server from the browser and offers its tools as function tools (see [llama.cpp and Custom Endpoints](./llama-cpp-and-custom-endpoints.md#mcp-servers))
 - Cloud services skip local network MCP servers for security
 
 ## Images

@@ -27,6 +27,25 @@ Notes:
 - For document retrieval, run a second `llama-server` with an embedding model and `--embeddings`. Any listed model whose id contains `embed` is used for retrieval rather than chat.
 - The server must answer browser CORS preflights. `llama-server` does by default.
 
+### MCP servers
+
+OpenAI and xAI run MCP servers themselves: Wordmark hands them the server's URL and they connect. `llama-server` cannot. It turns every request into chat-completion messages and keeps only plain function tools, so a hosted `mcp` tool is dropped (its log says `unsupported Responses tool type 'mcp' skipped`) and the model never learns the server exists.
+
+With llama.cpp selected, **Wordmark connects to the MCP server itself, from the browser**. Before each message it lists the server's tools, offers them to the model as function tools named `<label>__<tool>` (for example `docs__search`), and runs the calls the model makes. The **Require Approval** setting still applies: with "Always" an Allow/Deny dialog names the server, the tool, and its arguments before anything is sent.
+
+What the server has to provide:
+
+- **Streamable HTTP**: one URL that accepts JSON-RPC `POST`s, such as `http://localhost:9404/mcp`. Servers that only offer the older HTTP+SSE transport (a separate `/sse` endpoint) are not supported.
+- **CORS**, because the request comes from the page and not from a server. It must answer the preflight and allow the `Content-Type`, `Accept`, `Mcp-Session-Id`, and `MCP-Protocol-Version` request headers. If it hands out session ids, it should also list `Mcp-Session-Id` in `Access-Control-Expose-Headers`; without that, Wordmark works without a session, which most servers accept.
+- **Reachability from your browser**, not from llama.cpp. The server may be on `localhost` or your network.
+
+Notes:
+
+- Tools are listed again when the list is more than five minutes old, and a server that failed is retried after twenty seconds. If a server cannot be reached, a notification says why and the turn carries on without its tools.
+- Only text results reach the model. Images, audio, and binary resources are replaced by a one-line note, and a result over 24,000 characters is cut, because local models have small contexts.
+- Pick a model whose chat template supports tool calling and start `llama-server` with `--jinja`. Many tools at once strain small models; turn off the servers you do not need in **Settings → Tools**.
+- The **Custom endpoint** still sends MCP servers as hosted `mcp` tools. That works only if the gateway runs them itself.
+
 ## Custom endpoint
 
 1. Open **Settings → API Keys → Custom Endpoint**.
@@ -46,3 +65,4 @@ Notes:
 - **"Failed to connect"**: check the URL and port, that the server is running, and that it answers CORS preflights. Open the URL plus `/models` in a browser tab to check that it responds.
 - **Requests fail with 404 on `/responses`**: the server does not implement the Responses API. Older `llama-server` builds only have `/v1/chat/completions`, so update llama.cpp.
 - **Tool calls do nothing**: the model or server may not support tool calling. For llama.cpp, start the server with `--jinja`.
+- **An MCP server is enabled but the model never uses it** (llama.cpp): a notification names the problem when the server cannot be listed. "The browser could not reach it" almost always means missing CORS headers: open the browser's developer console and look for a blocked preflight to the MCP URL. An `HTTP 4xx` message means the server rejected the request, often for a missing token, since Wordmark sends no credentials to MCP servers. With the server working, the model may simply not be calling the tool: ask for it by name, or check that the model supports tool calling.

@@ -19,7 +19,7 @@ Recent test additions capture critical service behaviours:
 | Area | Specs | What’s Covered |
 | --- | --- | --- |
 | Provider & request layer | `tests/providers.spec.ts`, `tests/requestClient.spec.ts`, `tests/responseNormalization.spec.ts`, `tests/clientConfig.spec.ts` | Capability predicates, request body construction, non-streaming reasoning/output normalization precedence |
-| Tools & MCP | `tests/toolManager.spec.ts`, `tests/mcpServers.ui.spec.ts` | Catalog/preferences, enabled-tool filtering, MCP registration/removal flows |
+| Tools & MCP | `tests/toolManager.spec.ts`, `tests/mcpServers.ui.spec.ts`, `tests/mcpBridge.spec.ts` | Catalog/preferences, enabled-tool filtering, MCP registration/removal flows, the browser-side MCP client and its llama.cpp bridge (against a fake Streamable HTTP server) |
 | Chat export | `tests/exportService.spec.ts` | Format persistence, export blobs |
 | Memory & location services | `tests/memory.ui.spec.ts`, `tests/locationService.spec.ts` | UI toggles, localStorage sync, geolocation fallbacks |
 | Streaming runtime | `tests/streamingEventProcessor.spec.ts`, `tests/historyPersistence.spec.ts` | Event parsing, image persistence, history hydration |

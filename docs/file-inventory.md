@@ -57,6 +57,8 @@ Purpose: quick orientation to the current project layout, key entry points, and 
       - `tools/preferences.ts`: Per-tool enable/disable map + localStorage persistence
       - `tools/mcp.ts`: MCP register/unregister + availability status cache
       - `tools/mcpProbe.ts`: MCP server reachability probing (fetch/timeout, local-network detection)
+      - `tools/mcpClient.ts`: Minimal MCP client for the Streamable HTTP transport (handshake, session, `tools/list`, `tools/call`)
+      - `tools/mcpBridge.ts`: Offers MCP servers' tools as function tools to providers that cannot run MCP (llama.cpp) and runs the calls, with approval
       - `mcpApprovals.ts`: MCP approval prompts (`mcp_approval_request` → `mcp_approval_response`) and replay of MCP output items into the next stateless request
       - `staticTools.ts`: The `STATIC_TOOLS` built-in/function tool definitions (pure data)
     - `streaming.ts`: SSE parser for Responses API; coordinates with streaming/* modules
