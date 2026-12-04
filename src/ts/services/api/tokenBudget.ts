@@ -11,7 +11,19 @@
 import type { Message } from "../../../types/api.ts";
 
 /**
- * Estimates the token count of a string using a ~4-chars-per-token heuristic.
+ * Characters that tokenize at roughly one token apiece rather than four
+ * characters per token: CJK ideographs, kana, Hangul, and full-width forms.
+ */
+const WIDE_CHARACTERS = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/g;
+
+/**
+ * Estimates the token count of a string.
+ *
+ * @remarks
+ * ~4 characters per token for alphabetic text, and one token per CJK, kana,
+ * Hangul, or full-width character. Counting those at four per token too
+ * under-estimated a Chinese or Japanese conversation about fourfold, so the
+ * history budget let several times its size through before trimming.
  *
  * @param text - The text to measure.
  * @returns The estimated token count.
@@ -20,7 +32,9 @@ export function estimateTokens(text: unknown): number {
   if (!text) {
     return 0;
   }
-  return Math.ceil(`${text}`.length / 4);
+  const value = `${text}`;
+  const wide = value.match(WIDE_CHARACTERS)?.length ?? 0;
+  return Math.ceil((value.length - wide) / 4 + wide);
 }
 
 /**

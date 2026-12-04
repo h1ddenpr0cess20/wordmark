@@ -4,7 +4,7 @@
  */
 
 /** Identifier for a built-in AI provider. */
-export type ServiceKey = "openai" | "lmstudio" | "ollama" | "xai" | "openrouter";
+export type ServiceKey = "openai" | "lmstudio" | "ollama" | "llamacpp" | "custom" | "xai" | "openrouter";
 
 /** A model entry as returned by a provider's `/models` (or `/api/tags`) endpoint. */
 export interface ModelListItem {
@@ -28,6 +28,11 @@ export interface ServiceConfig {
   enabled?: boolean;
   /** Present only on providers that filter their model list (openai, xai, openrouter). */
   _isChatModel?(modelId: string): boolean;
+  /**
+   * Why the last model fetch failed, in words a user can act on; cleared on
+   * success. Set by the self-hosted/compatible providers.
+   */
+  lastFetchError?: string;
   /** Refreshes `models` from the provider and notifies the UI. */
   fetchAndUpdateModels(): Promise<void>;
 }

@@ -600,6 +600,12 @@ export function createStreamingEventProcessor(runtime: StreamingRuntime) {
       } else if (itype === "mcp_list_tools") {
         runtime.updateLastReasoningLine("  ✔️ _tools listed_");
         runtime.appendReasoningLine("");
+      } else if (itype === "mcp_approval_request") {
+        const serverLabel = typeof item?.server_label === "string" && item.server_label ? `${item.server_label}.` : "";
+        const name = typeof item?.name === "string" && item.name ? item.name : "tool";
+        beginToolBlock(`**🔐 ${serverLabel}${name}**:`);
+        runtime.appendReasoningLine("  ⏳ _waiting for your approval…_");
+        runtime.appendReasoningLine("");
       } else if ((itype.includes("tool") || itype.includes("function")) && !itype.includes("output")) {
         const exec = toolExecutions.get(itemId);
         if (exec) {

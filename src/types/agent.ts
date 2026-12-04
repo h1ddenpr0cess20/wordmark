@@ -54,6 +54,11 @@ export interface AgentRunState {
   plannedSteps?: string[];
   /** Steps of this run that have already gone out as turns. */
   issuedSteps?: string[];
+  /**
+   * The user-message id whose turn failed and paused the run. Resuming re-runs
+   * that turn rather than skipping past it.
+   */
+  retryMessageId?: string;
 }
 
 /** How the continuation decision says a run should proceed. */

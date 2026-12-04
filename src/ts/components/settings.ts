@@ -12,7 +12,7 @@ import { getMemoryConfig, setMemoryEnabled } from "../utils/storage/memoryStorag
 import { locationState, requestLocation, disableLocation } from "../services/location.ts";
 import { ttsConfig } from "../services/tts.ts";
 import { updateReasoningAvailability } from "../init/modelSettings.ts";
-import { isSelectableModelId } from "../services/api/clientConfig.ts";
+import { isSelectableModelId, modelDisplayName } from "../services/api/clientConfig.ts";
 import { openSettingsAndSwitch } from "../init/eventListeners/settingsPanel.ts";
 import { isAgentModeEnabled } from "../services/agent/agentSettings.ts";
 import { setAgentMode } from "./agentControls.ts";
@@ -24,6 +24,8 @@ type FormControl = HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HT
 const MODEL_STATUS_SERVICE_LABELS: Record<string, string> = {
   lmstudio: "LM Studio",
   ollama: "Ollama",
+  llamacpp: "llama.cpp",
+  custom: "Custom endpoint",
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
@@ -87,7 +89,7 @@ export function updateHeaderInfo() {
 
   try {
     if (isSelectableModelId(model)) {
-      headerTitle.textContent = `${model}`;
+      headerTitle.textContent = modelDisplayName(model);
       elements.modelSelector.setAttribute("data-last-selected", model);
     } else {
       headerTitle.textContent = "AI Assistant";
@@ -102,6 +104,8 @@ export function updateHeaderInfo() {
       case "openrouter": displayName = "OpenRouter"; break;
       case "lmstudio": displayName = "LM Studio (Local)"; break;
       case "ollama": displayName = "Ollama (Local)"; break;
+      case "llamacpp": displayName = "llama.cpp (Local)"; break;
+      case "custom": displayName = "Custom (OpenAI-compatible)"; break;
       default: displayName = serviceKey ? (serviceKey.charAt(0).toUpperCase() + serviceKey.slice(1)) : "";
       }
       if (displayName) {
@@ -425,7 +429,10 @@ export function updateModelSelector() {
     models.forEach((model) => {
       const option = document.createElement("option");
       option.value = model;
-      option.textContent = model;
+      option.textContent = modelDisplayName(model);
+      if (option.textContent !== model) {
+        option.title = model;
+      }
       modelSelector.appendChild(option);
     });
 
@@ -510,6 +517,12 @@ export function populateServiceSelector() {
       break;
     case "ollama":
       displayName = "Ollama (Local)";
+      break;
+    case "llamacpp":
+      displayName = "llama.cpp (Local)";
+      break;
+    case "custom":
+      displayName = "Custom (OpenAI-compatible)";
       break;
     default:
       displayName = serviceKey.charAt(0).toUpperCase() + serviceKey.slice(1);

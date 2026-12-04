@@ -30,10 +30,13 @@ import { saveCurrentConversation } from "../services/history/persistence.ts";
 import {
   COMPACTION_SYSTEM_INSTRUCTIONS,
   buildCompactionRequestContent,
+  chunkForSummary,
   estimateActiveHistoryTokens,
   isCompactableMessage,
+  splitForCompaction,
   uncompactedMessages,
 } from "../services/api/compaction.ts";
+import type { Message } from "../../types/api.ts";
 
 const logCompaction = createScopedLogger("compaction");
 
@@ -47,8 +50,34 @@ const logCompaction = createScopedLogger("compaction");
  */
 const SUMMARY_MAX_OUTPUT_TOKENS = 2048;
 
-/** Ratio at which the meter switches to its warning styling. */
+/**
+ * Share of the budget at which the meter turns to its warning styling and
+ * auto-compaction fires.
+ *
+ * @remarks
+ * One threshold for both, so "the meter is amber" means "the next send
+ * compacts". It sits below the budget rather than at it: the request that
+ * follows adds the new message, and anything over the budget is dropped by
+ * windowing before compaction would ever have had a chance to fold it.
+ */
 const METER_WARN_RATIO = 0.85;
+
+/** Share of the budget kept verbatim after a compaction, newest first. */
+const KEEP_RECENT_RATIO = 0.35;
+
+/**
+ * Most of the budget one summarization pass may read.
+ *
+ * @remarks
+ * The rest leaves room for the existing summary, the instructions, and the
+ * summary being written, so the summarizer itself never needs more context
+ * than a normal turn.
+ */
+const CHUNK_RATIO = 0.5;
+
+/** Floor and no-budget size for a summarization pass, in tokens. */
+const MIN_CHUNK_TOKENS = 2048;
+const UNBOUNDED_CHUNK_TOKENS = 32000;
 
 /** Guards against overlapping compactions (manual click during an auto-compact). */
 let compacting = false;
@@ -103,19 +132,24 @@ function resolveMarkerId(tail: { id?: string }[]): string | null {
  * Folds the conversation's uncompacted turns into a running summary.
  *
  * @remarks
- * The summary is regenerated from the existing summary plus everything since
- * the last compaction, so nothing an earlier pass condensed is lost. On
- * success the summary and marker are written to {@link state} and persisted
- * with the conversation; from then on only the tail after the marker is
- * resent verbatim.
+ * The summary is regenerated from the existing summary plus the turns being
+ * folded, so nothing an earlier pass condensed is lost. The most recent turns
+ * (at least the latest exchange) are left out of the fold and keep being sent
+ * verbatim. A fold bigger than one pass is summarized in several, each
+ * persisted as it lands. From then on only the tail after the marker is resent
+ * verbatim.
  *
  * Refuses to run while a response is in flight: the turn already in progress
  * built its request from the pre-compaction history, and moving the marker
  * underneath it would drop messages the model is mid-way through answering.
  *
+ * @param options.automatic - Set by auto-compaction: stay quiet when there is
+ *   nothing to fold, and never fold the latest exchange itself.
  * @returns The new summary and marker, or `null` when nothing was compacted.
  */
-export async function compactConversationHistory(): Promise<CompactionResult | null> {
+export async function compactConversationHistory(
+  options: { automatic?: boolean } = {},
+): Promise<CompactionResult | null> {
   if (compacting) {
     return null;
   }
@@ -124,65 +158,61 @@ export async function compactConversationHistory(): Promise<CompactionResult | n
     return null;
   }
 
+  const budget = getHistoryTokenBudget();
   const messages = Array.isArray(state.conversationHistory) ? state.conversationHistory : [];
   const tail = uncompactedMessages(messages, state.compactedThroughId);
-  const foldable = tail.filter(isCompactableMessage);
+  // The latest exchange (and, with a budget, its recent context) stays
+  // verbatim; only what came before is folded.
+  const keepTokens = budget > 0 ? Math.floor(budget * KEEP_RECENT_RATIO) : 0;
+  const { fold } = splitForCompaction(tail, keepTokens, !options.automatic);
+  const foldable = fold.filter(isCompactableMessage);
   if (foldable.length === 0) {
-    showInfo("There is no new conversation history to compact.");
+    if (!options.automatic) {
+      showInfo("There is no new conversation history to compact.");
+    }
     return null;
   }
-  const throughId = resolveMarkerId(tail);
-  if (!throughId) {
+  if (!resolveMarkerId(fold)) {
     showError("Cannot compact: the conversation history has no message ids.");
     return null;
   }
 
+  const chunkTokens = budget > 0
+    ? Math.max(MIN_CHUNK_TOKENS, Math.floor(budget * CHUNK_RATIO))
+    : UNBOUNDED_CHUNK_TOKENS;
+  const chunks = chunkForSummary(fold, chunkTokens);
+
   compacting = true;
   refreshHistoryMeter();
   showInfo("Compacting conversation history...");
+  let folded = 0;
+  let result: CompactionResult | null = null;
   try {
-    const body = buildRequestBody({
-      inputMessages: [{ role: "user", content: buildCompactionRequestContent(state.compactedSummary, tail) }],
-      instructions: COMPACTION_SYSTEM_INSTRUCTIONS,
-      model: getActiveModel(),
-      verbosity: "low",
-      maxOutputTokens: SUMMARY_MAX_OUTPUT_TOKENS,
-      stream: false,
-      // A reasoning model spends max_output_tokens on reasoning tokens first
-      // and can hit the cap before emitting any message text, which surfaced
-      // as a successful request that produced an empty summary. Summarizing a
-      // transcript does not need reasoning, so it is suppressed outright.
-      suppressReasoning: true,
-      // This is not the user's turn; it must not become the model the
-      // transcript attributes replies to.
-      trackLastUsed: false,
-    });
-    const response = await executeNonStreamingRequest(body);
-    const summary = (extractOutputText(response) || "").trim();
-    if (!summary) {
-      // Name the failure rather than leaving the user with a dead end: an
-      // incomplete response reports why it stopped.
-      const status = (response as { status?: string })?.status;
-      const reason = (response as { incomplete_details?: { reason?: string } })?.incomplete_details?.reason;
-      logCompaction("Empty summary. status:", status, "reason:", reason, "response:", response);
-      showError(
-        reason === "max_output_tokens"
-          ? "Compaction hit the output limit before writing a summary. Try again, or use a different model."
-          : "Compaction produced no summary.",
-      );
-      return null;
+    for (const chunk of chunks) {
+      const throughId = resolveMarkerId(chunk);
+      const summary = await summarizeChunk(state.compactedSummary, chunk, chunkTokens);
+      if (!summary) {
+        break;
+      }
+      // Saved after every pass, so a failure part-way keeps what was folded
+      // rather than throwing it away.
+      state.compactedSummary = summary;
+      if (throughId) {
+        state.compactedThroughId = throughId;
+      }
+      saveCurrentConversation();
+      folded += chunk.filter(isCompactableMessage).length;
+      result = { summary, throughId: state.compactedThroughId || "" };
     }
-
-    state.compactedSummary = summary;
-    state.compactedThroughId = throughId;
-    saveCurrentConversation();
-    logCompaction("Compacted", foldable.length, "messages through", throughId);
-    showInfo(`Compacted ${foldable.length} message${foldable.length === 1 ? "" : "s"} into a summary.`);
-    return { summary, throughId };
+    if (result) {
+      logCompaction("Compacted", folded, "messages through", result.throughId, `in ${chunks.length} pass(es)`);
+      showInfo(`Compacted ${folded} message${folded === 1 ? "" : "s"} into a summary.`);
+    }
+    return result;
   } catch (error) {
     console.error("Failed to compact conversation history:", error);
     showError(`Compaction failed: ${error instanceof Error ? error.message : ""}`);
-    return null;
+    return result;
   } finally {
     compacting = false;
     refreshHistoryMeter();
@@ -190,8 +220,59 @@ export async function compactConversationHistory(): Promise<CompactionResult | n
 }
 
 /**
- * Compacts automatically when the conversation's active history has outgrown
- * the token budget.
+ * Runs one summarization pass: the existing summary plus `chunk` in, an
+ * updated summary out.
+ *
+ * @returns The new summary, or `null` (after telling the user) when the model
+ * produced none.
+ */
+async function summarizeChunk(
+  existingSummary: string | undefined,
+  chunk: Message[],
+  chunkTokens: number,
+): Promise<string | null> {
+  const body = buildRequestBody({
+    inputMessages: [{
+      role: "user",
+      // ~4 characters per token: a single turn larger than a pass is clipped
+      // rather than allowed to overflow the summarizer.
+      content: buildCompactionRequestContent(existingSummary, chunk, chunkTokens * 4),
+    }],
+    instructions: COMPACTION_SYSTEM_INSTRUCTIONS,
+    model: getActiveModel(),
+    verbosity: "low",
+    maxOutputTokens: SUMMARY_MAX_OUTPUT_TOKENS,
+    stream: false,
+    // A reasoning model spends max_output_tokens on reasoning tokens first
+    // and can hit the cap before emitting any message text, which surfaced
+    // as a successful request that produced an empty summary. Summarizing a
+    // transcript does not need reasoning, so it is suppressed outright.
+    suppressReasoning: true,
+    // This is not the user's turn; it must not become the model the
+    // transcript attributes replies to.
+    trackLastUsed: false,
+  });
+  const response = await executeNonStreamingRequest(body);
+  const summary = (extractOutputText(response) || "").trim();
+  if (summary) {
+    return summary;
+  }
+  // Name the failure rather than leaving the user with a dead end: an
+  // incomplete response reports why it stopped.
+  const status = (response as { status?: string })?.status;
+  const reason = (response as { incomplete_details?: { reason?: string } })?.incomplete_details?.reason;
+  logCompaction("Empty summary. status:", status, "reason:", reason, "response:", response);
+  showError(
+    reason === "max_output_tokens"
+      ? "Compaction hit the output limit before writing a summary. Try again, or use a different model."
+      : "Compaction produced no summary.",
+  );
+  return null;
+}
+
+/**
+ * Compacts automatically when the conversation's active history nears the
+ * token budget.
  *
  * @remarks
  * Called from the send path before the new user message is recorded, so the
@@ -213,11 +294,11 @@ export async function maybeAutoCompactHistory(): Promise<void> {
     state.compactedSummary,
     state.compactedThroughId,
   );
-  if (active <= budget) {
+  if (active < budget * METER_WARN_RATIO) {
     return;
   }
-  logCompaction("Auto-compacting:", active, "tokens exceeds budget", budget);
-  await compactConversationHistory();
+  logCompaction("Auto-compacting:", active, "tokens against budget", budget);
+  await compactConversationHistory({ automatic: true });
 }
 
 /**

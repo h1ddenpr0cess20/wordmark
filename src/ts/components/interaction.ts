@@ -35,7 +35,7 @@ import { buildOutgoingAttachments } from "./attachments/outgoingAttachments.ts";
 import { showPendingUploadPreviews } from "./attachments/attachmentPreviews.ts";
 import { extractDocumentText, isExtractableDocument } from "../services/parsers/index.ts";
 import type { InterjectionChannel, Message } from "../../types/api.ts";
-import type { PendingDocument } from "../../types/attachments.ts";
+import type { PendingDocument, PendingUpload } from "../../types/attachments.ts";
 import type { PartyDocument } from "../services/party/partyTypes.ts";
 import { RETRIEVED_CONTEXT_MARKER } from "../utils/retrievedContext.ts";
 import { buildRetrievalQuery } from "../utils/retrievalQuery.ts";
@@ -47,12 +47,13 @@ import {
   enqueuePrompt,
   queuedPromptCount,
   hasInterjections,
-  restoreNextPrompt,
+  dequeuePrompt,
   takeInterjections,
 } from "./promptQueue.ts";
 import { agentRunner, type TurnOutcome } from "../services/agent/agentRunner.ts";
 import { isAgentModeEnabled } from "../services/agent/agentSettings.ts";
-import { uncompactedMessages } from "../services/api/compaction.ts";
+import { uiHooks } from "../init/uiHooks.ts";
+import { historyWindowBudget, uncompactedMessages } from "../services/api/compaction.ts";
 
 const logInteraction = createScopedLogger("interaction");
 
@@ -451,34 +452,83 @@ async function addDocumentsToParty(documents: PendingDocument[], message: string
   }
 }
 
+/** A message payload sent from somewhere other than the composer. */
+interface OutgoingPayload {
+  text: string;
+  uploads: PendingUpload[];
+  documents: PendingDocument[];
+}
+
 /**
- * Sends a message to the API and handles the response
+ * Sends what is in the composer: the typed text and the staged attachments.
+ *
+ * @remarks
+ * Takes no arguments on purpose — it is bound directly as the send button's
+ * click listener, which would otherwise pass the click event in. Queued entries
+ * go through {@link sendQueuedPrompt} instead.
  */
 export async function sendMessage() {
+  await sendPayload(null);
+}
+
+/**
+ * Sends a queued entry as a turn of its own, without going through the
+ * composer.
+ *
+ * @remarks
+ * The queue used to restore an entry into the composer and then send "what is
+ * in the composer". A drain happens whenever a turn ends — including while the
+ * user is in the middle of typing the next message — so that replaced their
+ * draft and staged attachments with the queued entry, and the draft was gone.
+ */
+export async function sendQueuedPrompt(entry: OutgoingPayload) {
+  await sendPayload(entry);
+}
+
+/**
+ * Sends a message to the API and handles the response.
+ *
+ * @param queued - A payload to send instead of the composer's contents; the
+ * composer is then left exactly as it is.
+ */
+async function sendPayload(queued: OutgoingPayload | null) {
   const userInput = elements.userInput;
   const sendButton = elements.sendButton;
   if (!userInput || !sendButton) {
     return;
   }
-  const message = userInput.value.trim();
-  const hasImages = state.pendingUploads && state.pendingUploads.length > 0;
-  const hasDocuments = state.pendingDocuments && state.pendingDocuments.length > 0;
+  const fromComposer = queued === null;
+  const message = fromComposer ? userInput.value.trim() : (queued.text || "").trim();
+  const stagedUploads = fromComposer ? (state.pendingUploads || []) : queued.uploads;
+  const stagedDocuments = fromComposer ? (state.pendingDocuments || []) : queued.documents;
+  const hasImages = stagedUploads.length > 0;
+  const hasDocuments = stagedDocuments.length > 0;
 
   if (!message && !hasImages && !hasDocuments) {
     logInteraction("No message entered. sendMessage aborted.");
     return;
   }
 
-  // A send attempted mid-turn is queued rather than dropped; the composer is
-  // cleared so the user can keep typing, and the queue drains when the
-  // in-flight turn settles. Party mode runs its own interjection queue.
-  if (!state.partyMode && (state.isResponsePending || state.activeAbortController)) {
-    enqueuePrompt(message, state.pendingUploads || [], state.pendingDocuments || []);
+  // The composer is emptied as soon as its contents are taken, so anything
+  // typed while the send is still assembling (compaction, document indexing)
+  // starts a fresh draft rather than being wiped when the send finishes.
+  const clearComposer = () => {
+    if (!fromComposer) {
+      return;
+    }
     state.pendingUploads = [];
     state.pendingDocuments = [];
     showPendingUploadPreviews();
     userInput.value = "";
     userInput.style.height = "56px";
+  };
+
+  // A send attempted mid-turn is queued rather than dropped; the composer is
+  // cleared so the user can keep typing, and the queue drains when the
+  // in-flight turn settles. Party mode runs its own interjection queue.
+  if (!state.partyMode && (state.isResponsePending || state.activeAbortController)) {
+    enqueuePrompt(message, stagedUploads, stagedDocuments);
+    clearComposer();
     // Sending it to the turn that is running beats waiting for that turn to
     // end. Nothing to interrupt for is a no-op, and the queue drains as usual.
     requestInterjectionDelivery();
@@ -486,21 +536,16 @@ export async function sendMessage() {
   }
 
   if (state.partyMode && state.activePartyConfig) {
-    userInput.value = "";
-    userInput.style.height = "56px";
+    clearComposer();
     if (hasDocuments) {
-      const documents = state.pendingDocuments || [];
-      state.pendingDocuments = [];
-      const preview = document.querySelector(".upload-previews");
-      if (preview) {
-        preview.innerHTML = "";
-      }
-      await addDocumentsToParty(documents, message);
+      await addDocumentsToParty(stagedDocuments, message);
     } else if (message) {
       partyEngine.queueInterjection(message);
     }
     return;
   }
+
+  clearComposer();
 
   state.shouldStopGeneration = false;
 
@@ -522,8 +567,8 @@ export async function sendMessage() {
 
   enterStopMode();
 
-  const uploads = state.pendingUploads || [];
-  const documents = state.pendingDocuments || [];
+  const uploads = stagedUploads;
+  const documents = stagedDocuments;
   const documentsToUpload = [...documents];
 
   const { uploadHtml, documentsHtml, placeholders, attachmentsForHistory } =
@@ -576,20 +621,11 @@ export async function sendMessage() {
         }).catch(err => console.error("Failed to save upload image:", err));
       }
     }
-    state.pendingUploads = [];
   }
 
-  state.pendingDocuments = [];
-  const preview = document.querySelector(".upload-previews");
-  if (preview) {
-    preview.innerHTML = "";
-  }
   logInteraction("User message added to conversation history.");
   saveCurrentConversation();
   refreshHistoryMeter();
-
-  userInput.value = "";
-  userInput.style.height = "56px";
 
   const loadingId = `loading-${Date.now()}`;
   appendMessage("Assistant", LOADING_HTML, "assistant", true);
@@ -618,7 +654,7 @@ export async function sendMessage() {
     }
     resetSendButton();
     queueMicrotask(() => {
-      void advanceAfterTurn("failed");
+      void advanceAfterTurn("failed", userId);
     });
   };
 
@@ -798,7 +834,7 @@ async function executeTurn(
       loadingId,
       abortController,
       vectorStoreId,
-      historyTokenBudget: getHistoryTokenBudget(),
+      historyTokenBudget: historyWindowBudget(getHistoryTokenBudget(), state.compactedSummary),
       interjections: openInterjectionChannel(loadingId),
     });
 
@@ -864,7 +900,7 @@ async function executeTurn(
     // Deferred so the current turn has fully unwound before the next send
     // starts, keeping the two turns from overlapping in the DOM or in state.
     queueMicrotask(() => {
-      void advanceAfterTurn(outcome);
+      void advanceAfterTurn(outcome, userId);
     });
   }
 }
@@ -880,13 +916,15 @@ async function executeTurn(
  * @param outcome - How the turn that just ended fared. A failure stops the run
  * from queueing further work, so an outage or a stop costs one turn rather
  * than the whole budget.
+ * @param messageId - The user message the turn answered, so a run paused by
+ * its failure can retry exactly that turn.
  */
-async function advanceAfterTurn(outcome: TurnOutcome) {
+async function advanceAfterTurn(outcome: TurnOutcome, messageId?: string) {
   if (state.isResponsePending || state.activeAbortController) {
     return;
   }
   try {
-    await agentRunner.afterTurn(outcome);
+    await agentRunner.afterTurn(outcome, messageId);
   } catch (error) {
     console.error("Autonomous run failed to advance:", error);
   }
@@ -916,10 +954,11 @@ export async function flushPromptQueue(allowAgentEntries = agentRunner.mayDrainA
   if (state.isResponsePending || state.activeAbortController || queuedPromptCount() === 0) {
     return;
   }
-  if (!restoreNextPrompt(allowAgentEntries)) {
+  const entry = dequeuePrompt(allowAgentEntries);
+  if (!entry) {
     return;
   }
-  await sendMessage();
+  await sendQueuedPrompt(entry);
 }
 
 /**
@@ -947,16 +986,26 @@ function addUserRetryButton(userId: string) {
  * Re-runs the turn for a user message after a failure/stop: clears the retry
  * button, spins up a fresh assistant loading bubble, and streams into it. No-op
  * while another response is pending.
+ *
+ * @remarks
+ * Retrying the turn that paused an autonomous run picks the run back up, and a
+ * retry inside a running run is charged to its budget like any other turn.
+ *
+ * @returns Whether the retry started.
  */
-function retryUserMessage(userId: string) {
-  if (state.isResponsePending) {
-    return;
+function retryUserMessage(userId: string): boolean {
+  if (state.isResponsePending || state.activeAbortController) {
+    return false;
   }
   const userElement = document.getElementById(userId);
   if (!userElement) {
-    return;
+    return false;
   }
   userElement.querySelector(".message-retry-btn")?.remove();
+  agentRunner.claimRetry(userId);
+  if (agentRunner.isRunning()) {
+    agentRunner.noteTurnStarted();
+  }
 
   const loadingId = `loading-${Date.now()}`;
   appendMessage("Assistant", LOADING_HTML, "assistant", true);
@@ -975,7 +1024,13 @@ function retryUserMessage(userId: string) {
   enterStopMode();
 
   void executeTurn(loadingId, userId, state.activeVectorStore || null);
+  return true;
 }
+
+uiHooks.retryAgentTurn = retryUserMessage;
+uiHooks.advanceAgentRun = () => {
+  void advanceAfterTurn("ok");
+};
 
 /**
  * Stops ongoing generation

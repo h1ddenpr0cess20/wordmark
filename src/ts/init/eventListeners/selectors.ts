@@ -12,7 +12,7 @@ import { ensureApiKeysLoaded } from "../../services/apiKeys.ts";
 import { updateBrowserHistory } from "../../services/history/state.ts";
 import { responsesClient } from "../../services/api.ts";
 import { updateParameterControls } from "../../components/ui/settingsControls.ts";
-import { updateHeaderInfo, updateModelSelector } from "../../components/settings.ts";
+import { serviceStatusLabel, updateHeaderInfo, updateModelSelector } from "../../components/settings.ts";
 import { refreshToolSettingsUI } from "../../components/tools.ts";
 import { refreshHistoryTokenBudgetControl, updateReasoningAvailability } from "../modelSettings.ts";
 import { refreshHistoryMeter } from "../../components/compaction.ts";
@@ -50,11 +50,7 @@ export function setupSelectorEventListeners() {
 
       const serviceConfig = config?.services?.[selectedService];
       if (serviceConfig && typeof serviceConfig.fetchAndUpdateModels === "function") {
-        const serviceLabel = selectedService === "lmstudio"
-          ? "LM Studio"
-          : selectedService === "ollama"
-            ? "Ollama"
-            : selectedService;
+        const serviceLabel = serviceStatusLabel(selectedService);
         try {
           await serviceConfig.fetchAndUpdateModels();
         } catch (error) {

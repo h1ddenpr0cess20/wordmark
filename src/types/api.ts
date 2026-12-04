@@ -55,6 +55,11 @@ export interface Message {
   /** The model that generated this assistant message (or its active variant). */
   model?: string;
   /**
+   * The service that generated this assistant message (or its active
+   * variant). A `responseId` is only meaningful to that service.
+   */
+  service?: string;
+  /**
    * Document chunks retrieved for this user message by local RAG. Kept out of
    * `content` so it never renders or pollutes saved history; spliced into the
    * outgoing request by `serializeMessagesForRequest`.
@@ -81,6 +86,8 @@ export interface MessageVariant {
   incomplete?: boolean;
   /** The model that generated this variant. */
   model?: string;
+  /** The service that generated this variant. */
+  service?: string;
 }
 
 /**

@@ -8,7 +8,10 @@ const {
   buildCompactedSummaryBlock,
   buildCompactionRequestContent,
   estimateActiveHistoryTokens,
+  chunkForSummary,
+  historyWindowBudget,
   isCompactableMessage,
+  splitForCompaction,
   uncompactedMessages,
 } = await import("../src/ts/services/api/compaction.js");
 const { extractMessageText } = await import("../src/ts/services/api/tokenBudget.js");
@@ -177,4 +180,56 @@ test("buildCompactedSummaryBlock frames the summary as inert background context"
 test("buildCompactedSummaryBlock returns nothing when there is no summary", () => {
   assert.equal(buildCompactedSummaryBlock(undefined), "");
   assert.equal(buildCompactedSummaryBlock("   "), "");
+});
+
+/** Six messages of ~100 tokens each: u1 a1 u2 a2 u3 a3. */
+function conversation(): Message[] {
+  const text = "x".repeat(396);
+  return ["u1", "a1", "u2", "a2", "u3", "a3"].map(id => message(id, id.startsWith("u") ? "user" : "assistant", text));
+}
+
+test("splitForCompaction keeps the latest exchange verbatim even with no keep budget", () => {
+  const { fold, keep } = splitForCompaction(conversation(), 0);
+  assert.deepEqual(fold.map(m => m.id), ["u1", "a1", "u2", "a2"]);
+  assert.deepEqual(keep.map(m => m.id), ["u3", "a3"]);
+});
+
+test("splitForCompaction keeps as many recent exchanges as the budget allows, starting at a user turn", () => {
+  // Room for the last exchange plus one more message — not a whole exchange,
+  // so the kept part must not start on the orphaned assistant reply.
+  const { fold, keep } = splitForCompaction(conversation(), 310);
+  assert.deepEqual(keep.map(m => m.id), ["u3", "a3"]);
+  assert.deepEqual(fold.map(m => m.id), ["u1", "a1", "u2", "a2"]);
+
+  const roomy = splitForCompaction(conversation(), 420);
+  assert.deepEqual(roomy.keep.map(m => m.id), ["u2", "a2", "u3", "a3"]);
+});
+
+test("splitForCompaction folds nothing automatically when only the latest exchange exists", () => {
+  const single = conversation().slice(4);
+  assert.deepEqual(splitForCompaction(single, 0).fold, []);
+  assert.deepEqual(splitForCompaction(single, 0, true).fold.map(m => m.id), ["u3", "a3"], "a manual compaction may fold it");
+});
+
+test("chunkForSummary splits a long fold into passes of bounded size", () => {
+  const chunks = chunkForSummary(conversation(), 250);
+  assert.deepEqual(chunks.map(chunk => chunk.map(m => m.id)), [["u1", "a1"], ["u2", "a2"], ["u3", "a3"]]);
+  assert.equal(chunkForSummary(conversation(), 0).length, 1, "no limit means one pass");
+});
+
+test("chunkForSummary gives an oversized message a pass of its own", () => {
+  const big = [message("u1", "user", "y".repeat(4000)), message("a1", "assistant", "short")];
+  assert.deepEqual(chunkForSummary(big, 100).map(chunk => chunk.map(m => m.id)), [["u1"], ["a1"]]);
+});
+
+test("buildCompactionRequestContent clips a single enormous turn", () => {
+  const content = buildCompactionRequestContent("", [message("u1", "user", "z".repeat(5000))], 100);
+  assert.ok(content.length < 600, `expected a clipped transcript, got ${content.length} chars`);
+  assert.match(content, /\[…truncated\]/);
+});
+
+test("historyWindowBudget leaves room for the summary and passes 'no limit' through", () => {
+  assert.equal(historyWindowBudget(1000, "s".repeat(400)), 900);
+  assert.equal(historyWindowBudget(0, "s".repeat(400)), 0);
+  assert.equal(historyWindowBudget(10, "s".repeat(4000)), 1, "never zero, which would mean no limit");
 });

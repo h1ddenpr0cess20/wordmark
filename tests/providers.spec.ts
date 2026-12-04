@@ -93,12 +93,14 @@ test("directUploadPurpose scopes OpenAI model inputs to user_data", () => {
   assert.equal(directUploadPurpose(null), "assistants");
 });
 
-test("supportsResponseStorage is false only for openrouter", () => {
+test("supportsResponseStorage is false for openrouter and the stateless compatible servers", () => {
   assert.equal(supportsResponseStorage("openai"), true);
   assert.equal(supportsResponseStorage("xai"), true);
   assert.equal(supportsResponseStorage("lmstudio"), true);
   assert.equal(supportsResponseStorage("ollama"), true);
   assert.equal(supportsResponseStorage("openrouter"), false);
+  assert.equal(supportsResponseStorage("llamacpp"), false);
+  assert.equal(supportsResponseStorage("custom"), false);
   assert.equal(supportsResponseStorage(null), true);
   assert.equal(supportsResponseStorage(undefined), true);
 });
@@ -121,4 +123,21 @@ test("usesEmbeddingRetrieval excludes openrouter from the embedding-backed index
   assert.equal(usesEmbeddingRetrieval("xai"), false);
   assert.equal(usesEmbeddingRetrieval(null), false);
   assert.equal(usesEmbeddingRetrieval(undefined), false);
+});
+
+test("llama.cpp gets a system instruction message; a custom endpoint gets developer", () => {
+  assert.equal(instructionMessageRole("llamacpp"), "system");
+  assert.equal(instructionMessageRole("custom"), "developer");
+});
+
+test("llama.cpp and custom endpoints are treated as self-hosted, key-optional services", () => {
+  for (const key of ["llamacpp", "custom"]) {
+    assert.equal(isLocalService(key), true, key);
+    assert.equal(isCloudService(key), false, key);
+    assert.equal(supportsResponseIncludeFields(key), false, key);
+    assert.equal(usesServerManagedTools(key), false, key);
+    assert.equal(usesDirectFileUpload(key), false, key);
+    assert.equal(extractsDocumentsClientSide(key), true, key);
+    assert.equal(usesEmbeddingRetrieval(key), true, key);
+  }
 });

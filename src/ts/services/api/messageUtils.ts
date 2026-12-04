@@ -212,6 +212,14 @@ function stripMediaPlaceholders(content: string): string {
   return stripped || "(generated media attached)";
 }
 
+/** Input item types for MCP work that must be sent back to the provider verbatim. */
+const MCP_INPUT_ITEM_TYPES = new Set(["mcp_list_tools", "mcp_call", "mcp_approval_request", "mcp_approval_response"]);
+
+/** Reports whether an input message is an MCP replay item or approval answer. */
+export function isMcpInputItem(message: Message | null | undefined): boolean {
+  return typeof message?.type === "string" && MCP_INPUT_ITEM_TYPES.has(message.type);
+}
+
 /**
  * Converts conversation messages into Responses API input format, expanding
  * `[[IMAGE: ...]]` placeholders and inline attachments into multimodal content
@@ -238,6 +246,11 @@ export function serializeMessagesForRequest(messages: Message[] = []): Message[]
     .map((msg: Message, index: number): Message | null => {
       if (!msg || typeof msg !== "object") {
         return null;
+      }
+      // MCP replay items and approval answers carry fields (ids, server labels,
+      // tool listings) the generic shaping below would drop.
+      if (isMcpInputItem(msg)) {
+        return { ...msg };
       }
       const payload: Message = {};
       if (msg.role) {

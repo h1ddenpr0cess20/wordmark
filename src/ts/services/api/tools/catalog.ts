@@ -66,7 +66,10 @@ export function buildMcpToolEntry(server: McpServerConfig): ToolEntry | null {
       type: "mcp",
       server_label: server.server_label,
       server_url: server.server_url,
-      require_approval: server.require_approval || "always",
+      // The Responses API accepts only "always" or "never" here. Anything else
+      // (including the "auto" earlier versions offered, which the API rejects)
+      // falls back to asking first.
+      require_approval: server.require_approval === "never" ? "never" : "always",
     },
   };
 }

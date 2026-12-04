@@ -22,6 +22,7 @@ import { windowMessagesByTokenBudget } from "./tokenBudget.ts";
 import {
   serviceSupportsReasoning,
   supportsResponseIncludeFields,
+  requiresTypedAssistantMessages,
   supportsResponseStorage,
   usesServerManagedTools,
   instructionMessageRole,
@@ -39,10 +40,12 @@ import { isImageGenerationToolName } from "./staticTools.ts";
 import { toolImplementations } from "../toolImplementations.ts";
 import { handleStreamedResponse } from "../streaming.ts";
 import { executeToolCalls, type ActionableCall } from "./toolCallExecution.ts";
+import { collectMcpApprovalRequests, collectMcpReplayItems, resolveMcpApprovals } from "./mcpApprovals.ts";
 import { showImageWaitSpinnerById, hideImageWaitSpinnerById } from "../../components/ui/imageWaitSpinner.ts";
 import type {
   BuildRequestOptions,
   CollectedFunctionCall,
+  Message,
   ResponseObject,
   RunTurnOptions,
   RunTurnResult,
@@ -108,7 +111,11 @@ export function buildRequestBody({
       format: { type: "text" },
       verbosity: verbosity || DEFAULT_VERBOSITY,
     },
-    input: serializeMessagesForRequest(inputMessages),
+    input: requiresTypedAssistantMessages(serviceKey)
+      ? serializeMessagesForRequest(inputMessages).map(item => (
+        item.role === "assistant" && !item.type ? { ...item, type: "message" } : item
+      ))
+      : serializeMessagesForRequest(inputMessages),
     store: supportsResponseStorage(serviceKey),
   };
   if (supportsResponseIncludeFields(serviceKey)) {
@@ -154,6 +161,42 @@ export function buildRequestBody({
 }
 
 /**
+ * Finds the previous response a turn should chain onto with
+ * `previous_response_id`, if any.
+ *
+ * @remarks
+ * Only the most recent assistant reply is considered, and only when it
+ * produced images: chaining is how the model keeps working on an image it just
+ * generated (the stored response holds the image; the transcript holds only a
+ * placeholder). The reply must come from the provider now in use — a response
+ * id means nothing to another provider — and the provider must store
+ * responses. Replies recorded before the service was tracked are assumed to be
+ * OpenAI's, the only provider that generated images server-side then.
+ *
+ * @returns The response id and the reply's index in `messages`, or `null`.
+ */
+function findChainableResponse(
+  messages: Message[],
+  serviceKey: string,
+): { responseId: string; index: number } | null {
+  if (!supportsResponseStorage(serviceKey)) {
+    return null;
+  }
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const candidate = messages[i];
+    if (!candidate || candidate.role !== "assistant" || !candidate.responseId) {
+      continue;
+    }
+    if (!candidate.hasImages) {
+      return null;
+    }
+    const recordedService = typeof candidate.service === "string" ? candidate.service : "openai";
+    return recordedService === serviceKey ? { responseId: candidate.responseId, index: i } : null;
+  }
+  return null;
+}
+
+/**
  * Runs one conversation turn end to end: windows the history to the token
  * budget, prepends the developer/system message, resolves enabled tools and
  * vector stores, then drives the multi-turn tool-execution loop (streaming or
@@ -182,28 +225,31 @@ export async function runTurn({
       ? inputMessages.filter(msg => msg && msg.role !== "developer" && msg.role !== "system")
       : [],
   );
-  let previousResponseId: string | null = null;
-  let previousAssistantHadImages = false;
-  for (let i = baseMessages.length - 1; i >= 0; i -= 1) {
-    const candidate = baseMessages[i];
-    if (candidate && candidate.role === "assistant" && candidate.responseId) {
-      previousResponseId = candidate.responseId ?? null;
-      previousAssistantHadImages = Boolean(candidate.hasImages);
-      break;
-    }
-  }
   const serviceKey = getActiveServiceKey();
   const resolvedModel = model || getActiveModel();
-  const windowedMessages = windowMessagesByTokenBudget(baseMessages, historyTokenBudget);
-  const workingMessages = serializeMessagesForRequest(windowedMessages);
+  const chain = findChainableResponse(baseMessages, serviceKey);
+  let previousResponseId = chain ? chain.responseId : null;
   const developerContent = typeof systemOverride === "string" ? systemOverride : buildDeveloperMessage();
-  if (developerContent) {
-    workingMessages.unshift({
-      role: instructionMessageRole(serviceKey),
-      content: developerContent,
-      id: "developer-message",
-    });
-  }
+
+  /**
+   * The request's opening messages: the developer message plus the windowed
+   * history. A chained request carries only what came after the chained
+   * response, because the provider replays everything that response saw.
+   */
+  const buildOpeningMessages = (chained: boolean): Message[] => {
+    const history = chained && chain ? baseMessages.slice(chain.index + 1) : baseMessages;
+    const opening = serializeMessagesForRequest(windowMessagesByTokenBudget(history, historyTokenBudget));
+    if (developerContent) {
+      opening.unshift({
+        role: instructionMessageRole(serviceKey),
+        content: developerContent,
+        id: "developer-message",
+      });
+    }
+    return opening;
+  };
+  const workingMessages = buildOpeningMessages(Boolean(previousResponseId));
+  let openingLength = workingMessages.length;
   await refreshMcpAvailability(true);
   let enabledTools = getEnabledToolDefinitions(serviceKey, resolvedModel, allowedTools);
   const clientSideToolsSupported = supportsClientSideTools(serviceKey, resolvedModel);
@@ -262,7 +308,7 @@ export async function runTurn({
       verbosity,
       reasoningEffort,
       stream,
-      previousResponseId: previousAssistantHadImages ? previousResponseId : null,
+      previousResponseId,
       temperature,
     });
 
@@ -289,6 +335,18 @@ export async function runTurn({
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
+      // A stored response expires (or was made under another key). Nothing
+      // has been sent yet that depends on it, so the turn starts over with
+      // the full history instead of failing.
+      if (previousResponseId && toolCallIteration === 0 && /previous[ _]response/i.test(message)) {
+        logVerbose(`Chained response ${previousResponseId} unavailable; resending full history.`);
+        previousResponseId = null;
+        const extra = workingMessages.slice(openingLength);
+        const opening = buildOpeningMessages(false);
+        workingMessages.splice(0, workingMessages.length, ...opening, ...extra);
+        openingLength = opening.length;
+        continue;
+      }
       const shouldRetryWithoutClientSideTools = clientSideToolsSupported === false
         && Array.isArray(enabledTools)
         && enabledTools.some((tool: ToolDefinition) => isClientSideToolType(tool?.type))
@@ -366,12 +424,33 @@ export async function runTurn({
       })
       .filter((call): call is ActionableCall => call !== null);
 
-    if (!actionableCalls.length) {
+    const mcpApprovalRequests = collectMcpApprovalRequests(responsePayload.output || []);
+
+    if (!actionableCalls.length && !mcpApprovalRequests.length) {
       return {
         response: responsePayload,
         outputText: (aggregateText || streamedText || extractOutputText(responsePayload)),
         reasoningText: (aggregateReasoning || streamedReasoning || ""),
       };
+    }
+
+    // The next request is stateless, so the MCP work this response did (tool
+    // listings, finished calls, pending approval requests) travels with it.
+    // xAI runs its MCP calls to completion server-side and does not accept them
+    // back as input.
+    if (!usesServerManagedTools(serviceKey)) {
+      workingMessages.push(...collectMcpReplayItems(responsePayload.output || []));
+    }
+    if (mcpApprovalRequests.length) {
+      workingMessages.push(...await resolveMcpApprovals(mcpApprovalRequests));
+      if (abortController?.signal.aborted || state.shouldStopGeneration) {
+        return {
+          response: responsePayload,
+          outputText: aggregateText,
+          reasoningText: aggregateReasoning,
+          stopped: true,
+        };
+      }
     }
 
     const awaitingImage = actionableCalls.some(call => isImageGenerationToolName(call.name));

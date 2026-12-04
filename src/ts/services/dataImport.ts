@@ -66,6 +66,8 @@ const MEMORY_TEXT_LIMIT = 600;
 const CREDENTIAL_KEYS: string[] = [
   STORAGE_KEYS.lmStudioServerUrl,
   STORAGE_KEYS.ollamaServerUrl,
+  STORAGE_KEYS.llamaCppServerUrl,
+  STORAGE_KEYS.customServerUrl,
 ];
 
 /** Prefixes of the per-service credential keys, which an import must never write. */

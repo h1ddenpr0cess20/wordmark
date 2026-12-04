@@ -18,6 +18,7 @@ test("snapshotVariant copies the entry's renderable fields", () => {
     responseId: "resp_1",
     hasImages: true,
     incomplete: true,
+    service: "openai",
   } as Msg;
   assert.deepEqual(snapshotVariant(entry), {
     content: "hello",
@@ -27,6 +28,7 @@ test("snapshotVariant copies the entry's renderable fields", () => {
     hasImages: true,
     incomplete: true,
     model: undefined,
+    service: "openai",
   });
 });
 

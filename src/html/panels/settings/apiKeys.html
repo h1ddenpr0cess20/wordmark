@@ -52,8 +52,8 @@
   </div>
 
   <div class="setting-item local-server-settings">
-    <h3>Local Server Configuration</h3>
-    <p class="info-text">Set the base URL for local providers, and an API key if the server is configured to require one.</p>
+    <h3>Local &amp; Custom Servers</h3>
+    <p class="info-text">Set the base URL for local providers or any OpenAI-compatible endpoint, and an API key if the server is configured to require one.</p>
     <div class="local-server-grid">
       <div class="local-server-block">
         <label for="lmstudio-server-url">LM Studio Base URL</label>
@@ -90,6 +90,48 @@
         <p class="info-text">Leave blank unless your server requires one, such as an OLLAMA_API_KEY or a proxy in front of it. Sent as a bearer token.</p>
         <div class="ollama-action-buttons">
           <button type="button" id="save-ollama-url" class="primary-button" title="Save Ollama URL and API key">Save Ollama Settings</button>
+        </div>
+      </div>
+
+      <div class="local-server-block">
+        <label for="llamacpp-server-url">llama.cpp Base URL</label>
+        <div class="api-key-input-container">
+          <input type="text" id="llamacpp-server-url" placeholder="http://localhost:8080">
+        </div>
+        <p class="info-text">The address of <code>llama-server</code>. Default is http://localhost:8080.</p>
+        <label for="llamacpp-api-key">llama.cpp API Key <span class="optional-label">(optional)</span></label>
+        <div class="api-key-input-container">
+          <input type="text" id="llamacpp-api-key" class="secret-input masked" placeholder="Only if the server requires one" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true">
+          <button type="button" class="toggle-password" data-for="llamacpp-api-key" title="Show/Hide API Key" aria-label="Show or hide llama.cpp API key">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#eye"></use></svg>
+          </button>
+        </div>
+        <p class="info-text">Leave blank unless you started the server with <code>--api-key</code>. Sent as a bearer token.</p>
+        <div class="llamacpp-action-buttons">
+          <button type="button" id="save-llamacpp-url" class="primary-button" title="Save llama.cpp URL and API key">Save llama.cpp Settings</button>
+        </div>
+      </div>
+
+      <div class="local-server-block">
+        <label for="custom-server-url">Custom Endpoint Base URL</label>
+        <div class="api-key-input-container">
+          <input type="text" id="custom-server-url" placeholder="https://example.com/v1">
+        </div>
+        <p class="info-text">Any server that implements the OpenAI Responses API (vLLM, SGLang, LiteLLM, a hosted gateway, ...). Enter the full base URL including its API prefix, such as <code>/v1</code>; requests go to <code>&lt;base&gt;/responses</code>.</p>
+        <label for="custom-api-key">Custom Endpoint API Key <span class="optional-label">(optional)</span></label>
+        <div class="api-key-input-container">
+          <input type="text" id="custom-api-key" class="secret-input masked" placeholder="Only if the server requires one" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true">
+          <button type="button" class="toggle-password" data-for="custom-api-key" title="Show/Hide API Key" aria-label="Show or hide custom endpoint API key">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#eye"></use></svg>
+          </button>
+        </div>
+        <p class="info-text">Sent as a bearer token.</p>
+        <label for="custom-model">Model <span class="optional-label">(optional)</span></label>
+        <div class="api-key-input-container">
+          <input type="text" id="custom-model" placeholder="Only if the server does not list its models" autocomplete="off">
+        </div>
+        <div class="custom-action-buttons">
+          <button type="button" id="save-custom-url" class="primary-button" title="Save custom endpoint URL, API key, and model">Save Custom Endpoint</button>
         </div>
       </div>
     </div>

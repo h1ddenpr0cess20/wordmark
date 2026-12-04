@@ -21,19 +21,73 @@ interface McpFetchResult {
 
 const MCP_PING_TIMEOUT_MS = 4000;
 
-/** Reports whether a URL points at localhost, a private LAN range, or a `.local` host. */
+/** Hostname suffixes that only resolve on a local or private network. */
+const LOCAL_HOST_SUFFIXES = [".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".home.arpa"];
+
+/** Reports whether a dotted IPv4 address is loopback, private, link-local, CGNAT, or unspecified. */
+function isPrivateIpv4(hostname: string): boolean {
+  const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) {
+    return false;
+  }
+  const [a, b] = [Number(match[1]), Number(match[2])];
+  return a === 0
+    || a === 10
+    || a === 127
+    || (a === 100 && b >= 64 && b <= 127)
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168);
+}
+
+/** Reports whether an IPv6 literal is loopback, unspecified, unique-local, link-local, or a mapped private IPv4. */
+function isPrivateIpv6(hostname: string): boolean {
+  if (!hostname.includes(":")) {
+    return false;
+  }
+  if (hostname === "::1" || hostname === "::") {
+    return true;
+  }
+  if (/^f[cd][0-9a-f]{0,2}:/.test(hostname) || /^fe[89ab][0-9a-f]?:/.test(hostname)) {
+    return true;
+  }
+  const mapped = hostname.match(/^::ffff:(.+)$/);
+  if (mapped) {
+    const tail = mapped[1];
+    if (isPrivateIpv4(tail)) {
+      return true;
+    }
+    // The URL parser normalizes ::ffff:a.b.c.d to two hex groups.
+    const hex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const high = parseInt(hex[1], 16);
+      const low = parseInt(hex[2], 16);
+      return isPrivateIpv4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    }
+  }
+  return false;
+}
+
+/**
+ * Reports whether a URL points at a host only reachable from the user's own
+ * network: localhost, loopback, private/link-local/CGNAT ranges, private IPv6,
+ * local-only suffixes such as `.local`, or a single-label intranet name.
+ */
 export function isLocalNetworkUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
+    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!hostname) {
+      return false;
+    }
+    if (hostname === "localhost" || LOCAL_HOST_SUFFIXES.some(suffix => hostname.endsWith(suffix))) {
       return true;
     }
-    if (hostname.match(/^192\.168\.\d+\.\d+$/)) return true;
-    if (hostname.match(/^10\.\d+\.\d+\.\d+$/)) return true;
-    if (hostname.match(/^172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+$/)) return true;
-    if (hostname.endsWith(".local")) return true;
-    return false;
+    if (isPrivateIpv4(hostname) || isPrivateIpv6(hostname)) {
+      return true;
+    }
+    // A name with no dot (e.g. "nas") only resolves through local DNS.
+    return !hostname.includes(".") && !hostname.includes(":");
   } catch {
     return false;
   }
@@ -124,24 +178,11 @@ async function attemptMcpFetch(url: string, mode: RequestMode): Promise<McpFetch
   }
 }
 
-/** Reports whether the page's CSP/origin policy permits probing the URL's host. */
+/** Reports whether the URL can be probed at all (it must parse to a host). */
 function isHostAllowed(url: string): boolean {
   try {
     const parsed = new URL(url, window.location.origin);
-    const host = parsed.hostname;
-    if (!host) {
-      return false;
-    }
-    if (host === window.location.hostname) {
-      return true;
-    }
-    if (host === "localhost" || host === "127.0.0.1") {
-      return true;
-    }
-    if (host.endsWith(".localhost")) {
-      return true;
-    }
-    return true;
+    return Boolean(parsed.hostname);
   } catch (error) {
     console.warn("Failed to parse MCP URL:", url, error);
     return false;

@@ -46,3 +46,22 @@ test("getOllamaServerUrl appends /v1, honors config, and defaults", () => {
   config.services.ollama.baseUrl = "";
   assert.equal(getOllamaServerUrl(), DEFAULT_OLLAMA_URL);
 });
+
+test("serviceBaseUrlFromStored appends /v1 for local servers but keeps a custom URL as entered", async () => {
+  const { serviceBaseUrlFromStored } = await import("../src/ts/services/apiKeyStorage.js");
+  assert.equal(serviceBaseUrlFromStored("llamacpp", "http://gpu-box:8080"), "http://gpu-box:8080/v1");
+  assert.equal(serviceBaseUrlFromStored("llamacpp", "http://gpu-box:8080/v1/"), "http://gpu-box:8080/v1");
+  assert.equal(serviceBaseUrlFromStored("custom", "https://example.com/api/v1/"), "https://example.com/api/v1");
+  assert.equal(serviceBaseUrlFromStored("custom", "https://example.com/openai"), "https://example.com/openai");
+});
+
+test("loadLocalServerUrlsIntoConfig loads the llama.cpp and custom URLs", async () => {
+  const { loadLocalServerUrlsIntoConfig } = await import("../src/ts/services/apiKeyStorage.js");
+  store.wordmark_llamacpp_server_url = "http://10.0.0.5:8081";
+  store.wordmark_custom_server_url = "https://inference.example.com/v2";
+  loadLocalServerUrlsIntoConfig();
+  assert.equal(config.services.llamacpp.baseUrl, "http://10.0.0.5:8081/v1");
+  assert.equal(config.services.custom.baseUrl, "https://inference.example.com/v2");
+  delete store.wordmark_llamacpp_server_url;
+  delete store.wordmark_custom_server_url;
+});

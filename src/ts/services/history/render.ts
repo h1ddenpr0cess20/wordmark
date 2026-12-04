@@ -14,7 +14,7 @@ import { appendMessage } from "../../components/ui/chatMessages.ts";
 import { partyEngine, applyPartyNameLabel } from "../party/partyEngine.ts";
 import { createMessageShell, assistantMetaText } from "../../components/ui/messageShell.ts";
 import { setupImageInteractions } from "../../components/ui/imageInteractions.ts";
-import { updateHeaderInfo, updateModelSelector } from "../../components/settings.ts";
+import { serviceStatusLabel, updateHeaderInfo, updateModelSelector } from "../../components/settings.ts";
 import { config } from "../../../config/config.ts";
 import { escapeHtml } from "../../utils/sanitize.ts";
 import { sanitizeInput } from "../../utils/utils.ts";
@@ -283,11 +283,7 @@ export function renderConversationMessages(convo: ConversationRecord, imageCache
 
       const serviceConfig = config.services?.[convo.service];
       if (serviceConfig && typeof serviceConfig.fetchAndUpdateModels === "function") {
-        const serviceLabel = convo.service === "lmstudio"
-          ? "LM Studio"
-          : convo.service === "ollama"
-            ? "Ollama"
-            : convo.service;
+        const serviceLabel = serviceStatusLabel(convo.service);
         serviceConfig.fetchAndUpdateModels()
           .then(refreshModelsThenApply)
           .catch((err) => {

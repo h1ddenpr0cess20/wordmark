@@ -242,6 +242,7 @@ export function finalizeStreamedResponse(loadingMessage: HTMLElement | null, con
       hasImages: willHaveImages,
       incomplete,
       model: state.lastUsedModel || undefined,
+      service: state.lastUsedService || undefined,
     });
     applyVariant(existingEntry, existingEntry.variants![existingEntry.activeVariant!]);
   } else {
@@ -256,6 +257,7 @@ export function finalizeStreamedResponse(loadingMessage: HTMLElement | null, con
       codeInterpreterOutputs,
       incomplete,
       model: state.lastUsedModel || undefined,
+      service: state.lastUsedService || undefined,
       character: contentObj && typeof contentObj === "object" ? contentObj.character : undefined,
     });
   }

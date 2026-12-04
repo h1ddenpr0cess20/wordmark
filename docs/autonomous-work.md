@@ -32,7 +32,7 @@ A run ends when the check says `DONE` or `BLOCKED`, when the budget is spent, wh
 
 ### The continuation check
 
-The check is deliberately asked *outside* the conversation. It sees the goal, the last reply, the turn count, and the steps the run has already queued or sent — not the transcript — so an assistant turn ending in "shall I keep going?" cannot talk it into continuing. An unreadable or empty answer is treated as `DONE`: the safe failure for a loop that spends money is to stop, and so is a `CONTINUE` that hands back an instruction the run has already worked through.
+The check is deliberately asked *outside* the conversation. It sees the goal, the last reply, the turn count, and the steps the run has already queued or sent — not the transcript — so an assistant turn ending in "shall I keep going?" cannot talk it into continuing. An unreadable or empty answer is treated as `DONE`: the safe failure for a loop that spends money is to stop, and so is a `CONTINUE` that hands back an instruction the run has already worked through. A verdict word in lower-case prose ("the assistant should not continue…") is not read as a verdict; only `VERDICT|detail` or an upper-case `CONTINUE`/`DONE`/`BLOCKED` counts, since the detail of a `CONTINUE` becomes the next instruction.
 
 ### No step is scheduled twice
 
@@ -50,12 +50,12 @@ A step you remove from the queue by hand counts as dealt with: the run will not 
 
 While a run exists, a bar sits above the composer showing what it is doing and how much of the budget it has spent:
 
-- **Pause** — halts at the current checkpoint. The in-flight turn finishes; nothing new is sent.
-- **Resume** — picks the run back up with the turns it already spent still counted.
+- **Pause** — halts at the current checkpoint. The in-flight turn finishes; nothing new is sent, and the steps already queued stay queued.
+- **Resume** — picks the run back up with the turns it already spent still counted, and starts working again straight away: the queued steps drain, or the continuation check is asked for the next one. A run paused by a failed turn retries that turn first; pressing **Retry** on that message does the same.
 - **Continue** — shown when the budget is exhausted. Grants a fresh budget rather than raising the ceiling, so pressing it always means the same amount of further work.
 - **Stop** / **Dismiss** — ends the run and discards the steps it had planned.
 
-Pausing and stopping discard any steps the run had queued; exhausting the budget does not, so **Continue** picks the plan back up where it left off.
+Pausing and exhausting the budget keep the steps the run had queued, so **Resume** and **Continue** pick the plan back up where it left off. Stopping, finishing, and being blocked discard them.
 
 The composer's own stop button ends the run too, along with everything in the queue.
 

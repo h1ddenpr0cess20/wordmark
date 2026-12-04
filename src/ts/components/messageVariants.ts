@@ -19,6 +19,7 @@ export function snapshotVariant(entry: Message): MessageVariant {
     hasImages: entry.hasImages,
     incomplete: entry.incomplete,
     model: entry.model,
+    service: entry.service,
   };
 }
 
@@ -31,6 +32,7 @@ export function applyVariant(entry: Message, variant: MessageVariant): void {
   entry.hasImages = variant.hasImages;
   entry.incomplete = variant.incomplete;
   entry.model = variant.model;
+  entry.service = variant.service;
 }
 
 /**

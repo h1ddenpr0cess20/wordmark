@@ -17,13 +17,27 @@
  * the safe, behavior-preserving abstraction.
  */
 
-/** Services that run against a local server and require no API key. */
-const LOCAL_SERVICES = new Set<string>(["lmstudio", "ollama"]);
+/**
+ * Self-hosted / OpenAI-compatible services: the API key is optional, the base
+ * URL is the user's, and only the core Responses API can be assumed (no Files
+ * API, vector stores, or cloud-only `include` fields). The custom endpoint can
+ * point anywhere, but it is treated the same way since nothing beyond that core
+ * can be relied on.
+ */
+const LOCAL_SERVICES = new Set<string>(["lmstudio", "ollama", "llamacpp", "custom"]);
+
+/**
+ * Services that keep no Responses API state: `store` is sent as `false` and
+ * `previous_response_id` is never used. OpenRouter rejects `store: true`;
+ * llama.cpp's server is stateless, and a custom endpoint cannot be assumed to
+ * store anything.
+ */
+const STATELESS_SERVICES = new Set<string>(["openrouter", "llamacpp", "custom"]);
 
 /** Hosted services that require an API key. */
 const CLOUD_SERVICES = new Set<string>(["openai", "xai", "openrouter"]);
 
-/** True for local-server providers (LM Studio, Ollama): no key, no cloud-only request fields. */
+/** True for self-hosted/compatible providers (LM Studio, Ollama, llama.cpp, custom): optional key, no cloud-only request fields. */
 export function isLocalService(serviceKey: string | null | undefined): boolean {
   return serviceKey != null && LOCAL_SERVICES.has(serviceKey);
 }
@@ -56,11 +70,29 @@ export function supportsResponseIncludeFields(serviceKey: string | null | undefi
  * Whether the provider supports server-side storage of Responses API state
  * (the `store` flag and `previous_response_id` chaining). OpenRouter's
  * Responses API rejects `store: true` outright (`invalid_value: expected
- * false`), so it must be sent `store: false` and never given a
- * `previous_response_id` to resolve. Every other provider stores by default.
+ * false`), llama.cpp keeps no state, and a custom endpoint may not either, so
+ * those are sent `store: false` and never given a `previous_response_id` to
+ * resolve. Every other provider stores by default.
  */
 export function supportsResponseStorage(serviceKey: string | null | undefined): boolean {
-  return serviceKey !== "openrouter";
+  return !(serviceKey != null && STATELESS_SERVICES.has(serviceKey));
+}
+
+/**
+ * Whether assistant turns in the request input must be labeled
+ * `type: "message"`.
+ *
+ * @remarks
+ * The Responses API lets an input message omit `type`, and OpenAI, xAI, and
+ * the other providers accept `{ role: "assistant", content }` as sent.
+ * llama.cpp's server classifies each input item by shape and recognizes an
+ * assistant turn only with `type: "message"` — without it every request that
+ * carries a previous reply fails with "Cannot determine type of 'item'". The
+ * label is valid everywhere, so a custom endpoint (often built on the same
+ * converters) gets it too.
+ */
+export function requiresTypedAssistantMessages(serviceKey: string | null | undefined): boolean {
+  return serviceKey === "llamacpp" || serviceKey === "custom";
 }
 
 /**
@@ -74,10 +106,13 @@ export function usesServerManagedTools(serviceKey: string | null | undefined): b
 
 /**
  * Role for the leading instruction message prepended to a request. xAI (Grok)
- * expects `system`; the Responses API and other providers use `developer`.
+ * expects `system`. llama.cpp translates Responses requests into chat
+ * completions rendered by the model's own chat template, and templates
+ * reliably know `system` but not `developer`. The Responses API and other
+ * providers use `developer`.
  */
 export function instructionMessageRole(serviceKey: string | null | undefined): "system" | "developer" {
-  return serviceKey === "xai" ? "system" : "developer";
+  return serviceKey === "xai" || serviceKey === "llamacpp" ? "system" : "developer";
 }
 
 /**

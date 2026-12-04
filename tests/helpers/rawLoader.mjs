@@ -21,7 +21,15 @@ export async function load(url, context, next) {
   if (url === DOMPURIFY_URL) {
     return {
       format: "module",
-      source: "export default { sanitize: (html) => html, addHook: () => {} };",
+      // A pass-through by default. A suite that needs real sanitizing sets
+      // `globalThis.__realDOMPurify` to an instance bound to its own DOM.
+      source: [
+        "const real = () => globalThis.__realDOMPurify;",
+        "export default {",
+        "  sanitize: (html, config) => (real() ? real().sanitize(html, config) : html),",
+        "  addHook: (...args) => real()?.addHook(...args),",
+        "};",
+      ].join("\n"),
       shortCircuit: true,
     };
   }

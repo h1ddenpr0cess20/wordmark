@@ -29,7 +29,7 @@
     <main class="help-content">
       <section class="help-section">
         <h2>Getting Started with Wordmark</h2>
-        <p>Wordmark is an open source AI assistant for the OpenAI and xAI Responses APIs and local LM Studio or Ollama servers, all while keeping your data private and stored locally on your device.</p>
+        <p>Wordmark is an open source AI assistant for the OpenAI and xAI Responses APIs, local LM Studio, Ollama, or llama.cpp servers, and other OpenAI-compatible endpoints, all while keeping your data private and stored locally on your device.</p>
 
         <h2>Use Philosophy: Not a Companion</h2>
         <p>
@@ -91,6 +91,27 @@
               <li>Open Settings → Model and choose the Ollama provider</li>
             </ol>
           </div>
+
+          <div class="api-key-guide">
+            <h4>llama.cpp Server</h4>
+            <ol>
+              <li>Start <code>llama-server</code> with a chat model (default is <code>http://localhost:8080</code>); add <code>--jinja</code> for tool calling</li>
+              <li>In Wordmark, open Settings → API Keys → llama.cpp</li>
+              <li>Enter the base URL (without the trailing <code>/v1</code>) and click “Save llama.cpp Settings”</li>
+              <li>Optional: if you started the server with <code>--api-key</code>, enter the key in the same block</li>
+              <li>Open Settings → Model and choose the llama.cpp provider</li>
+            </ol>
+          </div>
+
+          <div class="api-key-guide">
+            <h4>Custom Endpoint</h4>
+            <ol>
+              <li>Any server that implements the OpenAI Responses API works (vLLM, SGLang, LiteLLM, a hosted gateway)</li>
+              <li>In Settings → API Keys → Custom Endpoint, enter the full base URL including its API prefix (for example <code>https://example.com/v1</code>)</li>
+              <li>Optionally add an API key, and a model name if the server does not list its models</li>
+              <li>Click “Save Custom Endpoint”, then choose the Custom provider in Settings → Model</li>
+            </ol>
+          </div>
         </div>
 
         <h3>Managing Your API Keys in Wordmark</h3>
@@ -110,6 +131,8 @@
           <li><strong>xAI:</strong> Grok models accessed via the xAI Responses-compatible API</li>
           <li><strong>LM Studio:</strong> Local, open-source models you run on your own hardware</li>
           <li><strong>Ollama:</strong> Local models served from your Ollama runtime</li>
+          <li><strong>llama.cpp:</strong> Local models served by <code>llama-server</code></li>
+          <li><strong>Custom endpoint:</strong> Any other server that implements the OpenAI Responses API</li>
         </ul>
 
         <h2>Using Advanced Features</h2>

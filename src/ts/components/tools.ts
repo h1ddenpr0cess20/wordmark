@@ -125,6 +125,16 @@ let getToolsDescription: () => string;
     return badge;
   }
 
+  /**
+   * A local-network MCP server cannot be used with a cloud provider: the
+   * provider, not the browser, opens the MCP connection.
+   */
+  function isUnreachableMcp(tool: ToolCatalogEntry, serviceKey: string): boolean {
+    return tool.type === "mcp"
+      && !isLocalService(serviceKey)
+      && Boolean(tool.serverUrl && isLocalNetworkUrl(tool.serverUrl));
+  }
+
   function availabilityNote(tool: ToolCatalogEntry, isAvailable: boolean, isOnline: boolean | null, masterEnabled: boolean, serviceKey: string, codexModelActive: boolean, clientSideToolsSupported: boolean): HTMLDivElement | null {
     if (tool.requiresApiKeyService && tool.hasRequiredApiKey === false) {
       const note = document.createElement("div");
@@ -136,6 +146,10 @@ let getToolsDescription: () => string;
     if (!isAvailable) {
       const note = document.createElement("div");
       note.className = "tool-note";
+      if (isUnreachableMcp(tool, serviceKey)) {
+        note.textContent = "This server is on your local network, which cloud providers cannot reach. Use it with a local service or expose it at a public URL.";
+        return note;
+      }
       if (tool.key === "builtin:image_generation") {
         const reason = openAiImageUnavailableReason(serviceKey, codexModelActive, clientSideToolsSupported);
         if (reason) {
@@ -248,6 +262,9 @@ let getToolsDescription: () => string;
         isAvailable = false;
       }
       if (!clientSideToolsSupported && isClientSideTool(tool)) {
+        isAvailable = false;
+      }
+      if (isUnreachableMcp(tool, serviceKey)) {
         isAvailable = false;
       }
       const isOnline = tool.type !== "mcp" ? true : tool.isOnline !== false;
